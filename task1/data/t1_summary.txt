@@ -1,0 +1,39 @@
+GROUP 19 - CHICAGO
+TASK 1: INCIDENT DATA PIPELINE
+=======================================================
+
+CLEANING COUNTS
+-------------------------------------------------------
+Starting records: 764,128
+
+After removing duplicate reports
+Remaining records: 764,128
+Records removed: 0
+
+After removing missing or invalid dates
+Remaining records: 764,128
+Records removed: 0
+
+After removing missing neighbourhoods or invalid coordinates
+Remaining records: 753,590
+Records removed: 10,538
+
+After keeping incidents inside Chicago
+Remaining records: 751,064
+Records removed: 2,526
+
+FINAL DATASET
+-------------------------------------------------------
+Final incident records: 751,064
+Neighbourhoods: 77
+Summary rows: 2,772
+Earliest incident: 2022-01-01 00:00:00
+Latest incident: 2024-12-31 23:58:00
+
+CRIME CATEGORY MAPPING
+-------------------------------------------------------
+Crimes against persons: ASSAULT, BATTERY, CRIMINAL SEXUAL ASSAULT, HOMICIDE, HUMAN TRAFFICKING, INTIMIDATION, KIDNAPPING, OFFENSE INVOLVING CHILDREN, ROBBERY, SEX OFFENSE, STALKING
+
+Crimes against property: ARSON, BURGLARY, CRIMINAL DAMAGE, CRIMINAL TRESPASS, DECEPTIVE PRACTICE, MOTOR VEHICLE THEFT, THEFT
+
+Other: All remaining primary_type values.

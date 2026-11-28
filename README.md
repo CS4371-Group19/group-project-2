@@ -1,0 +1,229 @@
+# CS4371 Group Project 2: Chicago Crime Data Analysis
+
+**Group:** 19  
+**Study Period:** January 1, 2022 – December 31, 2024
+
+## Project Overview
+
+This project analyzes reported crime incidents in Chicago from 2022 through 2024. Using Python and Apache Spark, incident records are collected, cleaned, validated, classified, and summarized to examine crime patterns across Chicago's community areas.
+
+The project consists of two main tasks:
+
+- **Task 1:** Data collection, cleaning, classification, and monthly summarization.
+- **Task 2:** Monthly neighbourhood comparisons and seasonal incident analysis.
+
+## Technologies Used
+
+- Python
+- Apache Spark (PySpark)
+- Pandas
+- PyArrow
+- Requests
+- Shapely
+- Socrata Open Data API
+
+## Data Sources
+
+The incident data is collected from the City of Chicago Data Portal:
+
+[Crimes - 2001 to Present](https://data.cityofchicago.org/Public-Safety/Crimes-2001-to-Present/ijzp-q8t2)
+
+The analysis uses incident records dated January 1, 2022 through December 31, 2024.
+
+Official Chicago community area boundaries are used to validate incident locations.
+
+## Task 1: Data Collection and Processing
+
+Task 1 retrieves Chicago incident reports through the Socrata API.
+
+The processing workflow includes:
+
+1. Retrieving incident records using API pagination.
+2. Caching API responses and recording retrieval metadata.
+3. Saving collected records in Parquet format.
+4. Removing duplicate records.
+5. Removing records with missing or invalid required fields.
+6. Validating community area information and geographic coordinates.
+7. Checking that incident coordinates fall within Chicago's boundaries.
+8. Classifying incidents into three categories:
+   - **Persons**
+   - **Property**
+   - **Other**
+9. Aggregating incident counts by community area, year, and month.
+10. Identifying the three most common offense types for each community area and month.
+
+### Task 1 Outputs
+
+- `raw_incidents.parquet` – Raw incident records.
+- `neighbourhood_month.parquet` – Cleaned monthly incident summaries.
+- `t1_summary.txt` – Data cleaning counts, category totals, and processing results.
+
+## Task 2: Monthly Neighbourhood Analysis
+
+Task 2 uses the cleaned monthly dataset from Task 1 to examine incident patterns across Chicago's community areas.
+
+The analysis focuses on January and July, comparing the three occurrences of each month across 2022, 2023, and 2024.
+
+The following measurements are calculated:
+
+- Average monthly incident counts by community area.
+- Percentage share of the citywide incident total.
+- Seasonal ratios comparing the selected month's average with the community area's average monthly incident count across the full 36-month study period.
+- Average incidents classified as persons, property, and other.
+
+For each selected month, community areas are ranked according to:
+
+- Five highest average incident counts.
+- Five highest seasonal ratios.
+- Five lowest average incident counts.
+
+### Task 2 Outputs
+
+- `t2_outlook_january.csv`
+- `t2_summary_january.md`
+- `t2_outlook_july.csv`
+- `t2_summary_july.md`
+
+The CSV files contain the ranked results, while the Markdown files contain the corresponding monthly summaries.
+
+## Repository Structure
+
+```text
+Group19-Chicago-GP2/
+│
+├── task1/
+│   ├── cache/
+│   ├── data/
+│   ├── clean_and_summarize.py
+│   ├── create_raw_parquet.py
+│   ├── download_boundaries.py
+│   └── download_incidents.py
+│
+├── task2/
+│   ├── output/
+│   │   ├── t2_outlook_january.csv
+│   │   ├── t2_outlook_july.csv
+│   │   ├── t2_summary_january.md
+│   │   └── t2_summary_july.md
+│   │
+│   └── monthly_outlook.py
+│
+├── .env.example
+├── .gitignore
+├── requirements.txt
+└── README.md
+```
+
+## Installation and Setup
+
+### Requirements
+
+- Python 3.10 or newer
+- Java 17
+- Apache Spark through PySpark
+- Socrata API application token
+- Groq API key
+
+### 1. Clone the Repository
+
+```bash
+git clone <repository-url>
+cd Group19-Chicago-GP2
+```
+
+### 2. Create a Virtual Environment
+
+For Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+### 3. Install Dependencies
+
+```powershell
+pip install -r requirements.txt
+```
+
+### 4. Configure Environment Variables
+
+Create a `.env` file in the project root using `.env.example` as a template.
+
+Add the required credentials:
+
+```env
+CHICAGO_APP_TOKEN=your_socrata_app_token
+GROQ_API_KEY=your_groq_api_key
+```
+
+Keep your actual `.env` file private and do not commit it to the repository.
+
+### 5. Configure Java and Hadoop
+
+Make sure Java 17 is installed and available in your system PATH.
+
+Verify the installation:
+
+```powershell
+java -version
+```
+
+For Windows systems running PySpark, Hadoop Windows utilities may also be required. Configure `JAVA_HOME` and `HADOOP_HOME` as appropriate for your installation.
+
+## Running the Project
+
+Run the scripts in the following order. Task 2 depends on the monthly Parquet dataset generated by Task 1.
+
+### Task 1: Download Incident Data
+
+```powershell
+python task1/download_incidents.py
+```
+
+Retrieves incident records from the Chicago Data Portal using API pagination and caches the responses.
+
+### Task 1: Download Community Area Boundaries
+
+```powershell
+python task1/download_boundaries.py
+```
+
+Downloads the official Chicago community area boundaries used for geographic validation.
+
+### Task 1: Create Raw Parquet Data
+
+```powershell
+python task1/create_raw_parquet.py
+```
+
+Converts the collected incident records into Parquet format.
+
+### Task 1: Clean and Summarize Data
+
+```powershell
+python task1/clean_and_summarize.py
+```
+
+Cleans and validates the records, classifies incident types, and generates monthly community area summaries.
+
+### Task 2: Generate Monthly Outlooks
+
+After Task 1 finishes successfully, run:
+
+```powershell
+python task2/monthly_outlook.py
+```
+
+Generates the January and July community area rankings and corresponding summary files.
+
+## Data Processing Notes
+
+- The study period includes January 1, 2022 through December 31, 2024.
+- Incident records are validated using official Chicago community area boundaries.
+- Monthly averages are calculated across the three corresponding months in the study period.
+- Seasonal ratios use the average monthly incident count across all 36 months.
+- Community areas with zero reported incidents in a given month are included in seasonal calculations.
+- Incident counts represent reported incidents and should not be interpreted as confirmed criminal convictions.
+- Community areas are identified using their official community area numbers.
+

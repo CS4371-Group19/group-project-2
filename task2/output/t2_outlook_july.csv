@@ -1,0 +1,16 @@
+list_type,rank,community_area,avg_incidents,city_share_pct,seasonal_ratio,avg_persons,avg_property
+top_5_incidents,1,25,1124.67,4.84,1.089,428.33,498.67
+top_5_incidents,2,8,1090.0,4.69,1.196,269.0,737.67
+top_5_incidents,3,28,942.33,4.06,1.111,267.0,593.33
+top_5_incidents,4,32,915.33,3.94,1.275,187.67,664.33
+top_5_incidents,5,43,775.67,3.34,1.097,291.33,394.67
+top_5_seasonal_increase,1,36,98.33,0.42,1.361,32.0,50.67
+top_5_seasonal_increase,2,34,119.67,0.52,1.276,42.33,70.33
+top_5_seasonal_increase,3,32,915.33,3.94,1.275,187.67,664.33
+top_5_seasonal_increase,4,18,67.67,0.29,1.238,16.67,43.0
+top_5_seasonal_increase,5,52,134.0,0.58,1.236,50.67,58.0
+bottom_5_incidents,1,9,23.33,0.1,1.036,7.0,13.33
+bottom_5_incidents,2,47,30.33,0.13,1.126,9.33,15.67
+bottom_5_incidents,3,74,41.0,0.18,1.014,9.33,26.33
+bottom_5_incidents,4,12,49.67,0.21,1.075,9.0,34.67
+bottom_5_incidents,5,37,62.67,0.27,1.101,26.33,27.67
