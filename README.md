@@ -227,3 +227,102 @@ Generates the January and July community area rankings and corresponding summary
 - Incident counts represent reported incidents and should not be interpreted as confirmed criminal convictions.
 - Community areas are identified using their official community area numbers.
 
+
+## Task 3: Compare LLM Estimates with Reported Incidents
+
+Task 3 compares Groq `openai/gpt-oss-120b` with a Gemini Flash model, each
+without incident data and then with Task 1 monthly averages supplied as CSV.
+All four calls use separate conversations, the same question, and temperature 0.
+No raw incident records or demographic fields are sent to either provider.
+
+The existing `requirements.txt` covers Task 3; no additional packages are needed.
+On macOS/Linux, use the existing virtual environment:
+
+```bash
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env` if you do not already have one, then set
+`GROQ_API_KEY` and `GEMINI_API_KEY` locally. Keep the keys out of source control.
+`GEMINI_MODEL` defaults to `gemini-2.5-flash`; use a Flash model available on your
+account's free tier. Do not enable billing for this project. The model name is
+recorded in every output, and can also be set with `--gemini-model`.
+
+Task 3 reads the small Spark-generated monthly summary with pandas/PyArrow;
+it does not need to start Java or Spark again. It joins community-area IDs to
+names from Task 1's official Chicago boundaries. If the boundary cache is missing,
+run the existing download script once:
+
+```bash
+python task1/download_boundaries.py
+python task3/compare_llms.py --prepare-only
+python task3/compare_llms.py
+```
+
+The preparation command validates the input schema, unique monthly keys, study
+years, counts, and all 77 official community areas without contacting an LLM.
+Missing community-area/month combinations contribute zero, consistent with Task 2;
+this assumes Task 1 completed its download for the entire study period.
+
+Responses are cached in `task3/cache/` with their prompts, provider/model,
+retrieval time, HTTP status, and raw response body. Credentials are not cached.
+Identical requests reuse the cache, including across restarts; calls to each
+provider are spaced at least one second apart. Include this cache in the project
+submission as instructed, although it is ignored by Git. To reproduce a run with
+no network access or API keys:
+
+```bash
+python task3/compare_llms.py --offline
+```
+
+Outputs are written to `task3/output/`:
+
+- `t3_llm_answers.json`: original answers, request provenance, validation status,
+  metrics, and failures for all four conditions. Model figures are labelled estimates.
+- `t3_comparison.csv`: actual and estimated monthly averages, ratings, and absolute
+  percentage errors for each community area and successfully validated condition.
+- `t3_metrics.txt`: aggregate metrics, coverage problems, method definitions, and
+  completion status for the report.
+
+Averages divide Task 1 totals by all 36 study months. Spearman correlation uses
+average ranks for ties, comparing the model's rating against the actual average.
+Model top-five ties are broken by descending estimated incidents and then
+alphabetical name; real top-five ties use alphabetical name. Invented names remain
+in the model ranking so they cannot improve its score. The median percentage error
+is the median **absolute** percentage error; actual zeroes are excluded and counted
+separately. Constant ratings or too few matches produce an undefined (`null`)
+correlation, not a zero. Correlation and error use matched names only, so always
+read them alongside skipped/invented names and matched coverage.
+
+JSON validation rejects malformed structures, duplicate names, invalid ratings,
+non-numeric estimates, negative estimates, and non-finite values. Name matching
+ignores only case and surrounding whitespace. Missing and invented names are
+reported, not silently repaired. Failed responses are preserved without asking the
+model to revise its answer, avoiding a different experimental treatment. HTTP
+failures are cached too; inspect the failed cache entry and resolve the cause
+before removing that entry for an intentional retry. A missing key, cache miss,
+invalid answer, or failed request is reported on screen and marks the report
+incomplete. Partial outputs are not a completed experiment.
+
+The empirical report conclusion must use the completed four-condition metrics;
+do not draw a conclusion from synthetic tests or failed calls. Reported incident
+counts measure reports, not a visitor's personal risk.
+
+Provider references: [Groq chat API](https://console.groq.com/docs/api-reference)
+and [Gemini content API](https://ai.google.dev/api/generate-content).
+
+### Integration notes for later parts
+
+Task 2 currently writes January and July outlooks and has a numeric summary check.
+Its LLM call uses temperature 0.2 and has no disk response cache or retry throttle;
+the project ground rules call for temperature 0 and cached, throttled calls.
+Resolve those points when integrating the assistant. Tasks 6 and 8 are not present
+in this checkout yet, and Task 5 will need their callable interfaces and outputs.
+The supplied temperature schema has `Region`, `Country`, `State`, `City`, `Month`,
+`Day`, `Year`, and `AvgTemperature`; the pasted example is tab-separated despite
+the `.csv` filename, so confirm the real file's delimiter when Task 6 is connected.
+
+The assignment also requires an AI-use appendix and the full chat transcript.
+Record AI-assisted changes to Task 3, along with the checks you personally
+review, when preparing those team deliverables.
