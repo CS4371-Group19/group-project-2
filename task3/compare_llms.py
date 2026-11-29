@@ -39,7 +39,8 @@ SYSTEM_PROMPT = (
 
 def load_averages(input_path: Path, boundary_path: Path) -> pd.DataFrame:
     """Read the small Spark-produced summary, never the raw incident records."""
-    boundaries = json.loads(boundary_path.read_text(encoding="utf-8"))
+    # Map Task 1 community-area IDs to official names.
+    boundaries = json.loads(boundary_path.read_text("utf-8"))
     community_areas: list[dict[str, int | str]] = []
     for feature in boundaries["features"]:
         properties = feature["properties"]
@@ -52,8 +53,9 @@ def load_averages(input_path: Path, boundary_path: Path) -> pd.DataFrame:
 
     names = pd.DataFrame(community_areas)
     if set(names.community_area) != set(range(1, 78)) or len(names) != 77:
-        raise ValueError("Expected exactly 77 distinct official community areas.")
+        raise ValueError("There are 77 distinct official community areas.")
 
+    # Read only the monthly summary columns needed for the comparison.
     monthly = pd.read_parquet(
         input_path,
         columns=["community_area", "year", "month", "total_incidents"],
@@ -66,27 +68,32 @@ def load_averages(input_path: Path, boundary_path: Path) -> pd.DataFrame:
         if values.isna().any() or not (values % 1 == 0).all():
             raise ValueError("Task 1 keys and counts must be non-null integers.")
 
+    # Reject invalid study keys before calculating the baseline.
     valid_areas = monthly.community_area.isin(names.community_area)
     valid_years = monthly.year.between(2022, 2024)
     valid_months = monthly.month.between(1, 12)
     valid_counts = monthly.total_incidents.ge(0)
+    valid_rows = valid_areas & valid_years & valid_months & valid_counts
+
     duplicate_months = monthly.duplicated(["community_area", "year", "month"])
 
-    valid_rows = valid_areas & valid_years & valid_months & valid_counts
     if not valid_rows.all() or duplicate_months.any():
         raise ValueError("Task 1 contains invalid keys, counts or duplicate months.")
 
     if set(monthly.year) != {2022, 2023, 2024}:
         raise ValueError("Task 1 must cover all three study years.")
 
+    # Missing months contribute zero to the full 36-month average.
     totals = monthly.groupby("community_area").total_incidents.sum()
     names["actual_monthly_average"] = (
         names.community_area.map(totals).fillna(0) / STUDY_MONTHS
     )
+
     return names.sort_values("community_area").reset_index(drop=True)
 
 
 def build_prompt(averages: pd.DataFrame, with_data: bool) -> str:
+    # Keep the question and neighbourhood list identical for both conditions.
     prompt = (
         "For every Chicago community area listed below, rate the average monthly "
         "number of reported incidents over January 2022 through December 2024 "
@@ -97,6 +104,7 @@ def build_prompt(averages: pd.DataFrame, with_data: bool) -> str:
         "Return each listed name exactly once and no extra names.\n\n"
         "COMMUNITY AREAS:\n" + "\n".join(averages.neighbourhood)
     )
+    # Only the grounded condition receives the actual incident averages.
     if with_data:
         prompt += (
             "\n\nUse these Task 1 monthly averages as the source for your answer. "
@@ -110,6 +118,7 @@ def build_prompt(averages: pd.DataFrame, with_data: bool) -> str:
 
 def validate_answer(content: str) -> pd.DataFrame:
     """Reject malformed values; preserve missing/invented names for evaluation."""
+    # Check the response shape before inspecting individual predictions.
     answer = json.loads(content)
     if not isinstance(answer, dict) or set(answer) != {"neighbourhoods"}:
         raise ValueError("Expected a JSON object containing only neighbourhoods.")
@@ -118,6 +127,7 @@ def validate_answer(content: str) -> pd.DataFrame:
     if not isinstance(entries, list):
         raise ValueError("neighbourhoods must be an array.")
 
+    # Validate numeric fields without silently correcting model answers.
     expected = {"neighbourhood", "rating", "estimated_monthly_incidents"}
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != expected:
@@ -138,6 +148,7 @@ def validate_answer(content: str) -> pd.DataFrame:
         ):
             raise ValueError("Monthly estimates must be finite non-negative numbers.")
 
+    # Allow harmless name formatting but reject duplicate predictions.
     predictions = pd.DataFrame(entries, columns=sorted(expected))
     normalized_names = predictions.neighbourhood.str.strip().str.casefold()
     if normalized_names.duplicated().any():
@@ -156,6 +167,7 @@ def compare_answer(
     actual["match_name"] = actual.neighbourhood.str.strip().str.casefold()
     predicted["match_name"] = predicted.neighbourhood.str.strip().str.casefold()
 
+    # Keep every real area, including those the model skipped.
     comparison = actual.merge(
         predicted.drop(columns="neighbourhood"),
         on="match_name",
@@ -163,6 +175,7 @@ def compare_answer(
         validate="one_to_one",
     )
 
+    # Percentage error is undefined when the actual average is zero.
     matched = comparison.dropna(subset=["rating"]).copy()
     positive_actuals = matched.actual_monthly_average > 0
     absolute_errors = (
@@ -199,6 +212,7 @@ def compare_answer(
     )
     model_top = set(model_ranking.head(5).match_name)
 
+    # Summarize estimation error separately from coverage problems.
     percentage_errors = matched.absolute_percentage_error.dropna()
     median_error: float | None = None
     if not percentage_errors.empty:
@@ -230,6 +244,7 @@ def request_answer(
     offline: bool,
 ) -> dict[str, JSONValue]:
     """Cache raw HTTP responses and prompts, without headers or credentials."""
+    # Each condition starts a fresh conversation.
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
@@ -241,6 +256,8 @@ def request_answer(
         "temperature": 0,
         "max_output_tokens": MAX_OUTPUT_TOKENS,
     }
+
+    # Cache by the exact model, prompt, and generation settings.
     serialized_request = json.dumps(request_spec, sort_keys=True).encode()
     digest = hashlib.sha256(serialized_request).hexdigest()
     cache_file = cache_dir / f"{provider}_{digest}.json"
@@ -253,13 +270,14 @@ def request_answer(
     if offline:
         raise FileNotFoundError(f"No cached response for {provider}: {cache_file.name}")
 
+    # Credentials are needed only when a matching cache entry is unavailable.
     key_name = "GROQ_API_KEY" if provider == "groq" else "GEMINI_API_KEY"
     api_key = os.getenv(key_name)
     if not api_key:
         raise ValueError(f"{key_name} is missing; set it in the project .env file.")
 
-    cache_dir.mkdir(parents=True, exist_ok=True)
     # Persist the last call time so separate invocations also respect the interval.
+    cache_dir.mkdir(parents=True, exist_ok=True)
     throttle_path = cache_dir / f".{provider}_last_call"
     if throttle_path.exists():
         last_call_time = float(throttle_path.read_text())
@@ -299,6 +317,7 @@ def request_answer(
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
 
+    # Store raw responses for reproducibility without persisting credentials.
     cached = {
         "request": request_spec,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
@@ -312,6 +331,7 @@ def request_answer(
 
 
 def response_content(provider: str, response_text: str) -> str:
+    # Reject truncated generations before attempting answer validation.
     response = json.loads(response_text)
 
     if provider == "groq":
@@ -353,6 +373,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     args = parser.parse_args()
 
+    # Prepare local inputs before contacting either provider.
     load_dotenv(ROOT / ".env")
     averages = load_averages(INPUT_PATH, BOUNDARY_PATH)
 
@@ -375,6 +396,7 @@ def main() -> None:
     runs: list[dict[str, JSONValue]] = []
     comparisons: list[pd.DataFrame] = []
 
+    # Evaluate both models independently, with and without the baseline data.
     for provider, model in [("groq", GROQ_MODEL), ("gemini", gemini_model)]:
         for with_data in (False, True):
             condition = "with_data" if with_data else "without_data"
@@ -422,6 +444,7 @@ def main() -> None:
 
             runs.append(run)
 
+    # Preserve successful and failed conditions in the same experiment report.
     write_outputs(args.output_dir, runs, comparisons)
     print(f"Results saved to {args.output_dir}")
 
@@ -432,6 +455,7 @@ def write_outputs(
     comparisons: list[pd.DataFrame],
 ) -> None:
     """Save experimental answers, comparison rows, and the report methodology."""
+    # Keep the original answers alongside the per-neighbourhood comparisons.
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "t3_llm_answers.json").write_text(
         json.dumps(runs, indent=2, allow_nan=False),
@@ -445,6 +469,7 @@ def write_outputs(
     elif csv_path.exists():
         csv_path.unlink()  # A failed rerun must not leave old comparisons as current.
 
+    # Record metric definitions so the output is interpretable on its own.
     report = [
         "TASK 3: CHICAGO LLM ESTIMATES VERSUS REPORTED INCIDENTS",
         "Source: task1/data/neighbourhood_month.parquet; January 2022-December 2024.",
@@ -482,9 +507,7 @@ def write_outputs(
         )
 
     report.append(conclusion)
-    (output_dir / "t3_metrics.txt").write_text(
-        "\n".join(report) + "\n", encoding="utf-8"
-    )
+    (output_dir / "t3_metrics.txt").write_text("\n".join(report) + "\n", "utf-8")
 
 
 if __name__ == "__main__":

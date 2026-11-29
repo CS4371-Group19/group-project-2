@@ -10,3 +10,5 @@ task1/data/chicago_incidents.jsonl
 task1/data/raw_incidents.parquet/
 *.crc
 task3/cache/
+
+task4/cache/

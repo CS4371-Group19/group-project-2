@@ -326,3 +326,93 @@ the `.csv` filename, so confirm the real file's delimiter when Task 6 is connect
 The assignment also requires an AI-use appendix and the full chat transcript.
 Record AI-assisted changes to Task 3, along with the checks you personally
 review, when preparing those team deliverables.
+
+## Task 4: Hotel Prices and Nearby Alternatives
+
+Task 4 uses Xotelo's free, keyless list and rates endpoints. The existing Python
+dependencies are sufficient. Run from the repository root after Task 1 has created
+the monthly summary and downloaded the Chicago community boundaries:
+
+```bash
+python task4/hotel_search.py --check-in 2027-01-15 --nights 2 --guests 2 --budget 200
+```
+
+Use future dates within 11 calendar months of today. These example dates must be
+updated once they are in the past. The interface supports Chicago, one room,
+1-32 **adult** guests, stays of 1-30 nights, and a positive nightly budget in USD.
+The provider determines whether a room is available for the requested occupancy.
+Children and multiple-room searches are not included in this interface.
+
+By default, the script collects 50 unique hotels with valid coordinates inside
+Chicago's official community boundaries. It pages the hotel list as needed and
+then requests all booking-site rates returned for each hotel. `--limit 20` permits
+a smaller live demo; the submission output should use at least 50 hotels.
+Prices are compared only within the retrieved set, not every hotel in the city.
+Hotel-list price ranges are never substituted for date-specific quotes.
+
+The code has three focused modules:
+
+- `task4/api.py`: sequential HTTP calls, request caching, retrieval metadata,
+  and cache fallback after service failures.
+- `task4/geography.py`: hand-written ray casting and haversine distance. Polygon
+  holes and multipolygons are supported; shared edges use the lowest area number.
+- `task4/hotel_search.py`: hotel collection, per-site prices, Task 2 context,
+  cheapest options, nearby alternatives, and the command-line entry point.
+
+The monthly context follows Task 2's calculation: total reported incidents in the
+selected calendar month across 2022-2024 divided by three, including zero months.
+Ties use the community-area string ID, as in the existing Task 2 implementation.
+This allows searches for any month without making a new LLM call. The January
+and July top-five sets were checked against the existing Task 2 CSV files.
+
+Outputs in `task4/output/`:
+
+- `t4_hotels.csv`: hotel identity, coordinates, neighbourhood, stay and occupancy,
+  all usable site quotes in a JSON cell, cheapest site, nightly rate, stay total,
+  budget/top-five flags, price availability, retrieval time, source, cache age,
+  and any API warning.
+- `t4_nearby.csv`: every other retrieved hotel within 2 km of each chosen hotel,
+  with the chosen hotel's key, distance, and the same price/source fields.
+  Alternatives sort cheapest first, with unavailable prices last.
+- `t4_summary.txt`: cheapest within budget, cheapest within budget outside the
+  month's Task 2 top five, nearby counts, sources, and any service failures.
+
+The two cheapest retrieved hotels are the default nearby examples. To select
+other hotels, use their keys from `t4_hotels.csv`:
+
+```bash
+python task4/hotel_search.py --check-in 2027-01-15 --nights 2 --guests 2 --budget 200 --nearby g35805-d90969 g35805-d12222140
+```
+
+Choose keys actually present in your retrieved set. Nearby alternatives are not
+filtered by the budget: the assignment asks for every other retrieved hotel within
+2 km. Missing rates remain missing, not zero. If no hotel meets a recommendation,
+the summary says so rather than recommending an unavailable or over-budget hotel.
+Reported incidents are not a claim about a hotel's or neighbourhood's safety.
+
+### Price interpretation and cache behavior
+
+The [Xotelo documentation](https://xotelo.com/) defines rates per room per night.
+The script multiplies the cheapest nightly rate by the stay length. Tax values
+are preserved exactly as returned, including nulls; totals do not assume taxes
+or fees are included. Confirm final charges with the booking site.
+
+Every received response is saved under `task4/cache/` with its request parameters,
+HTTP status, and UTC retrieval time. Cache identities include hotel, dates,
+adults, rooms, and currency. Requests are at least one second apart. The provider's
+raw timestamp is retained separately from the local retrieval time.
+The cache is ignored by Git; include it separately in the project submission.
+
+Repeat the command normally to reuse the cache, or require no network calls:
+
+```bash
+python task4/hotel_search.py --check-in 2027-01-15 --nights 2 --guests 2 --budget 200 --offline
+```
+
+Use `--refresh` to request live responses again. If the service fails, a matching
+previous response is returned as `cached_fallback` with the failure recorded and
+its original retrieval time preserved. An offline cache hit is marked `cached`;
+a new successful request is `live`. Price ages are recalculated on each run.
+A different stay or guest count cannot reuse unrelated prices. Without a matching
+cache, unavailable rates are reported explicitly. No backup provider account is
+needed for Xotelo; SerpApi is not implemented as an automatic fallback.
