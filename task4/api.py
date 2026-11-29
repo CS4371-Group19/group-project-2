@@ -75,18 +75,10 @@ class HotelAPI:
             }
 
             # Failed refreshes must not replace the last usable response.
-            attempt_id = time.time_ns()
-            attempt_path = self.cache_dir / f"{endpoint}_{digest}_{attempt_id}.json"
-            attempt_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
             response.raise_for_status()
 
             # An HTTP success can still contain an API-level failure.
             payload = response.json()
-            if not isinstance(payload, dict):
-                return self.fallback(
-                    cached, "Xotelo returned an unexpected response format."
-                )
-
             if payload.get("error") or not isinstance(payload.get("result"), dict):
                 error = f"Xotelo returned an error: {payload.get('error')}"
                 return self.fallback(cached, error)

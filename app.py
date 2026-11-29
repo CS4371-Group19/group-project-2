@@ -37,7 +37,6 @@ st.caption(
 
 
 @st.cache_data
-@st.cache_data
 def monthly_outlook(month: int) -> pd.DataFrame:
     # Include all 77 areas so places with no reports remain in the ranking.
     monthly = pd.read_parquet(T2_PATH)

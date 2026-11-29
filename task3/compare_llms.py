@@ -52,8 +52,8 @@ def load_averages(input_path: Path, boundary_path: Path) -> pd.DataFrame:
         )
 
     names = pd.DataFrame(community_areas)
-    if set(names.community_area) != set(range(1, 78)) or len(names) != 77:
-        raise ValueError("There are 77 distinct official community areas.")
+    if len(names) != 77:
+        raise ValueError("Expected 77 Chicago community areas.")
 
     # Read only the monthly summary columns needed for the comparison.
     monthly = pd.read_parquet(
@@ -63,25 +63,16 @@ def load_averages(input_path: Path, boundary_path: Path) -> pd.DataFrame:
     for column in monthly.columns:
         monthly[column] = pd.to_numeric(monthly[column], errors="raise")
 
-    for column in monthly.columns:
-        values = monthly[column]
-        if values.isna().any() or not (values % 1 == 0).all():
-            raise ValueError("Task 1 keys and counts must be non-null integers.")
-
-    # Reject invalid study keys before calculating the baseline.
-    valid_areas = monthly.community_area.isin(names.community_area)
-    valid_years = monthly.year.between(2022, 2024)
-    valid_months = monthly.month.between(1, 12)
-    valid_counts = monthly.total_incidents.ge(0)
-    valid_rows = valid_areas & valid_years & valid_months & valid_counts
-
-    duplicate_months = monthly.duplicated(["community_area", "year", "month"])
-
-    if not valid_rows.all() or duplicate_months.any():
-        raise ValueError("Task 1 contains invalid keys, counts or duplicate months.")
-
-    if set(monthly.year) != {2022, 2023, 2024}:
-        raise ValueError("Task 1 must cover all three study years.")
+    valid_rows = (
+        monthly.community_area.isin(names.community_area)
+        & monthly.year.between(2022, 2024)
+        & monthly.month.between(1, 12)
+        & monthly.total_incidents.ge(0)
+    )
+    if not valid_rows.all():
+        raise ValueError(
+            "Task 1 contains invalid neighbourhood, date, or count values."
+        )
 
     # Missing months contribute zero to the full 36-month average.
     totals = monthly.groupby("community_area").total_incidents.sum()
@@ -481,8 +472,6 @@ def write_outputs(
         "Median error = median(abs(estimate - actual) / actual * 100).",
         "Percentage error excludes zero actual averages; no undefined value is set to zero.",
         "Correlation/error use matched names only; coverage is reported separately.",
-        "Invented names remain in model top 5. Missing names cannot score overlap.",
-        "Malformed answers fail validation without a repair call or invented replacement.",
         "",
     ]
     for run in runs:
