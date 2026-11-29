@@ -416,3 +416,36 @@ a new successful request is `live`. Price ages are recalculated on each run.
 A different stay or guest count cannot reuse unrelated prices. Without a matching
 cache, unavailable rates are reported explicitly. No backup provider account is
 needed for Xotelo; SerpApi is not implemented as an automatic fallback.
+
+## Task 5: Local Trip-Planning Assistant
+
+Run the Streamlit app from the project root after installing `requirements.txt`:
+
+```bash
+streamlit run app.py
+```
+
+Set `GROQ_API_KEY` in the local `.env` file. The app uses Groq's
+`openai/gpt-oss-120b` model to extract request fields and write a reply from the
+project results. It supports Chicago only. Missing trip details trigger a follow-up;
+the New conversation button clears both the transcript and collected fields.
+
+The Map tab lets the user choose a month and nightly budget. It shows cached Task 4
+hotel coordinates and Task 8 attraction coordinates in different colors, followed
+by the top five neighbourhoods and available hotel/attraction tables. Hotel prices
+show their provider source, retrieval time, and cache age. OpenStreetMap is credited
+for map tiles. Task 8 attraction tables appear once Task 8 has generated its files.
+
+Task 1 monthly summaries and Task 8 attraction CSVs are cached in Streamlit for the
+session. Hotel searches reuse Task 4's on-disk cache and Streamlit's data cache, so
+reruns do not make repeat calls. The chat never fetches live prices; it reports when
+no matching cached price search is available. API keys are read server-side from
+`.env` and are not shown in the interface.
+
+Task 5 currently uses the available Task 1 and Task 4 results. Temperature-based
+Task 6 answers will be connected after Task 6 is implemented. Task 8 attraction
+results are likewise displayed when available.
+
+The initial app version was checked by starting the local Streamlit server at
+`http://localhost:8502`; its map uses valid hex marker colors (blue for hotels,
+orange for attractions).

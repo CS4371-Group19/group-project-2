@@ -5,3 +5,4 @@ pyspark
 pandas
 pyarrow
 shapely
+streamlit
