@@ -317,11 +317,7 @@ and [Gemini content API](https://ai.google.dev/api/generate-content).
 Task 2 currently writes January and July outlooks and has a numeric summary check.
 Its LLM call uses temperature 0.2 and has no disk response cache or retry throttle;
 the project ground rules call for temperature 0 and cached, throttled calls.
-Resolve those points when integrating the assistant. Tasks 6 and 8 are not present
-in this checkout yet, and Task 5 will need their callable interfaces and outputs.
-The supplied temperature schema has `Region`, `Country`, `State`, `City`, `Month`,
-`Day`, `Year`, and `AvgTemperature`; the pasted example is tab-separated despite
-the `.csv` filename, so confirm the real file's delimiter when Task 6 is connected.
+Resolve those Task 2 points when integrating the assistant.
 
 The assignment also requires an AI-use appendix and the full chat transcript.
 Record AI-assisted changes to Task 3, along with the checks you personally
@@ -442,10 +438,58 @@ reruns do not make repeat calls. The chat never fetches live prices; it reports 
 no matching cached price search is available. API keys are read server-side from
 `.env` and are not shown in the interface.
 
-Task 5 currently uses the available Task 1 and Task 4 results. Temperature-based
-Task 6 answers will be connected after Task 6 is implemented. Task 8 attraction
-results are likewise displayed when available.
+The chat reads the Task 6 top three for best-month questions. These questions do
+not require hotel booking details. Groq responses are cached with retrieval times,
+and a numeric claim is displayed only when its number occurs in the supplied
+facts. If a best-month draft fails the check, the app shows the ranked data
+directly.
 
 The initial app version was checked by starting the local Streamlit server at
 `http://localhost:8502`; its map uses valid hex marker colors (blue for hotels,
 orange for attractions).
+
+## Task 6: Best Month to Visit
+
+Extract `city_temperature.csv` from the course dataset ZIP, then run the following
+from the repository root. Replace the input path with the file's location.
+
+```bash
+python task6/best_months.py --temperatures path/to/city_temperature.csv
+```
+
+The script reads Task 1's `task1/data/neighbourhood_month.parquet` by default.
+It writes all twelve ranked months to `task6/output/t6_best_months.csv`.
+The scoring rule gives 70% weight to closeness to 70°F and 30% to lower
+reported incident volume, using min–max normalization across the twelve months.
+See [Task 6 report notes](task6/report_notes.md) for the formula and results.
+
+## Task 7: System Evaluation
+
+`task7/requests.json` contains the ten adapted Appendix B requests and twelve
+additional cases. Review the reference JSON fields and expected actions before
+running the evaluator. Use the same project version, data files and provider
+caches as the demo laptop. The hotel cases for January 15–17, 2027 use the same
+dates and guest count as the existing Task 4 output. A committed hotel CSV alone
+does not populate the on-disk rate cache used by the chat. Follow Tasks 1 and 4
+to obtain the boundaries and populate matching price responses.
+
+Put `GROQ_API_KEY` in the local `.env`, connect Task 8 to the app, and run:
+
+```bash
+python -m task7.evaluate
+```
+
+The command enters each request in a fresh session of the actual Streamlit app.
+It records the extracted fields, observed action, number-check result, elapsed
+response time, and outbound HTTP calls. The number check only measures generated
+replies, and API call counts exclude disk-cache hits. Expected preferences are
+matched against the required text fragments, including listed alternatives.
+
+Submit `task7/output/t7_evaluation.csv` from this run, and use
+`task7/output/t7_results.md` for the report's evaluation table and failure
+analysis. Add the final results to the team report after reviewing the cases.
+
+`python -m task7.evaluate --mode fixture` runs without a Groq key and writes
+separately named offline evaluation files. Those files test app routing and data
+availability with mocked model responses. Use the live run for the submitted
+model scores.
