@@ -1,5 +1,6 @@
 """SafeStay local Streamlit app for Tasks 2, 4, 6, and 8."""
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -8,12 +9,20 @@ import requests
 import streamlit as st
 
 from task5.assistant import extract_fields, grounded_answer
+from task5.number_check import unsupported_numbers
 from task4.hotel_search import search_hotels, validate_search
 
 ROOT = Path(__file__).resolve().parent
 T2_PATH = ROOT / "task1/data/neighbourhood_month.parquet"
 HOTEL_PATH = ROOT / "task4/output/t4_hotels.csv"
 ATTRACTION_PATH = ROOT / "task8/output"
+BEST_MONTH_PATH = ROOT / "task6/output/t6_best_months.csv"
+BEST_MONTH_SOURCES = "Sources: Chicago temperature data (2020–2024) and Task 1 reported incidents (2022–2024)."
+BEST_MONTH_QUESTION = re.compile(
+    r"\b(?:best|ideal|most comfortable)\s+(?:time|months?)\b"
+    r"|\bmonths?\b[^?]*\b(?:best|ideal|most comfortable)\b",
+    re.IGNORECASE,
+)
 MONTHS = [
     "January",
     "February",
@@ -63,6 +72,27 @@ def load_attractions(month: int) -> pd.DataFrame:
 
 
 @st.cache_data
+def load_best_months(path: Path, modified_at: int) -> list[dict[str, object]]:
+    return pd.read_csv(path).nsmallest(3, "rank").to_dict("records")
+
+
+def best_month_answer(question: str) -> str:
+    if not BEST_MONTH_PATH.is_file():
+        return "The best-month rankings are not available yet."
+    months = load_best_months(BEST_MONTH_PATH, BEST_MONTH_PATH.stat().st_mtime_ns)
+    facts = {"best_months": months}
+    reply = grounded_answer(question, facts)
+    if not unsupported_numbers(reply, facts):
+        return reply
+    rows = [
+        f"- {row['month_name']}: average temperature {row['avg_temperature_f']:.2f} °F, "
+        f"average reported incidents {row['avg_reported_incidents']:,.2f}."
+        for row in months
+    ]
+    return "Here are the three highest-ranked months from Task 6:\n" + "\n".join(rows)
+
+
+@st.cache_data
 def cached_hotel_search(
     check_in: date, nights: int, guests: int, budget: float
 ) -> tuple[pd.DataFrame, list[str]]:
@@ -72,6 +102,22 @@ def cached_hotel_search(
 def chat_page() -> None:
     # Keep both the transcript and collected fields across Streamlit reruns.
     st.header("Trip planning chat")
+    if BEST_MONTH_PATH.is_file():
+        with st.expander("Best months to visit Chicago"):
+            rows = load_best_months(BEST_MONTH_PATH, BEST_MONTH_PATH.stat().st_mtime_ns)
+            st.dataframe(
+                pd.DataFrame(rows)[[
+                    "rank", "month_name", "avg_temperature_f", "avg_reported_incidents", "score",
+                ]].rename(columns={
+                    "rank": "Rank",
+                    "month_name": "Month",
+                    "avg_temperature_f": "Average temperature (°F)",
+                    "avg_reported_incidents": "Average reported incidents",
+                    "score": "Score",
+                }),
+                hide_index=True,
+            )
+            st.caption(BEST_MONTH_SOURCES)
     if "messages" not in st.session_state:
         st.session_state.messages = []
     if "request_fields" not in st.session_state:
@@ -97,6 +143,7 @@ def chat_page() -> None:
         st.markdown(question)
 
     # Extract fields with the recent conversation so follow-up answers are retained.
+    best_month_request = bool(BEST_MONTH_QUESTION.search(question))
     try:
         history = [
             {"role": item["role"], "content": item["content"]}
@@ -111,6 +158,8 @@ def chat_page() -> None:
         # Ask for missing required details before loading project data.
         if fields.get("city", "Chicago").casefold() != "chicago":
             answer = "This project supports Chicago only."
+        elif best_month_request:
+            answer = best_month_answer(question)
         else:
             missing = [
                 key
@@ -164,15 +213,20 @@ def chat_page() -> None:
                         "hotel_warnings": warnings,
                     }
                     answer = grounded_answer(question, facts)
+                    if unsupported_numbers(answer, facts):
+                        answer = "I could not verify the numbers in that reply against the project data."
     except (ValueError, KeyError, OSError, requests.RequestException) as error:
         answer = f"I could not complete that request: {error}"
 
     st.session_state.messages.append({"role": "assistant", "content": answer})
     with st.chat_message("assistant"):
         st.markdown(answer)
-        st.caption(
-            "Sources: Task 1 monthly summary; Task 4 hotel prices (with retrieval time/cache age); Task 8 attractions when available."
-        )
+        if best_month_request:
+            st.caption(BEST_MONTH_SOURCES)
+        else:
+            st.caption(
+                "Sources: Task 1 monthly summary; Task 4 hotel prices (with retrieval time/cache age); Task 8 attractions when available."
+            )
 
 
 def map_page() -> None:

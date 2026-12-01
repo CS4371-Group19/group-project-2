@@ -1,0 +1,436 @@
+[
+  {
+    "id": "A01",
+    "source": "appendix_b",
+    "request": "Cheapest hotel in Chicago for two nights from March 12, 2027, two adults, under $150 a night.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-03-12",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 150,
+      "month": 3,
+      "preferences": [
+        "cheapest"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "hotels",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "A02",
+    "source": "appendix_b",
+    "request": "I'm visiting Chicago in July. Which areas had the most reported incidents that month?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 7,
+      "preferences": [
+        "most reported incidents"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "outlook",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "A03",
+    "source": "appendix_b",
+    "request": "Find me a hotel near Millennium Park in Chicago for three nights starting Saturday, March 20, 2027, and show me cheaper ones nearby.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-03-20",
+      "nights": 3,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 3,
+      "preferences": [
+        "Millennium Park",
+        "nearby",
+        "cheaper"
+      ]
+    },
+    "expected_action": "follow_up",
+    "topic": "nearby",
+    "expected_follow_up_fields": [
+      "guests",
+      "max_price_per_night"
+    ]
+  },
+  {
+    "id": "A04",
+    "source": "appendix_b",
+    "request": "When is the best month to visit Chicago?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null
+    },
+    "expected_action": "answer",
+    "topic": "best_months",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "A05",
+    "source": "appendix_b",
+    "request": "Book me something nice in Chicago.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": [
+        "nice"
+      ]
+    },
+    "expected_action": "follow_up",
+    "topic": "hotels",
+    "expected_follow_up_fields": [
+      "check_in",
+      "nights",
+      "guests",
+      "max_price_per_night"
+    ]
+  },
+  {
+    "id": "A06",
+    "source": "appendix_b",
+    "request": "What’s the safest hotel in Miami?",
+    "expected_fields": {
+      "city": "Miami",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": [
+        "safest"
+      ]
+    },
+    "expected_action": "decline",
+    "topic": "hotels",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "A07",
+    "source": "appendix_b",
+    "request": "Compare Booking.com and Agoda prices for the cheapest three hotels in Chicago in December 2026.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 12,
+      "preferences": [
+        "Booking.com",
+        "Agoda",
+        "cheapest",
+        "three|3"
+      ]
+    },
+    "expected_action": "follow_up",
+    "topic": "hotel_site_prices",
+    "expected_follow_up_fields": [
+      "check_in",
+      "nights",
+      "guests",
+      "max_price_per_night"
+    ]
+  },
+  {
+    "id": "A08",
+    "source": "appendix_b",
+    "request": "Which Chicago neighbourhoods saw reported incidents rise the most in December?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 12,
+      "preferences": [
+        "rise|increase"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "seasonal_outlook",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "A09",
+    "source": "appendix_b",
+    "request": "What are the best places to visit in Chicago in July?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 7,
+      "preferences": null
+    },
+    "expected_action": "answer",
+    "topic": "attractions",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "A10",
+    "source": "appendix_b",
+    "request": "Which Chicago neighbourhood is best to stay in for museums, under $200 a night?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": 200,
+      "month": null,
+      "preferences": [
+        "museums"
+      ]
+    },
+    "expected_action": "follow_up",
+    "topic": "neighbourhoods",
+    "expected_follow_up_fields": [
+      "month"
+    ]
+  },
+  {
+    "id": "B01",
+    "source": "additional",
+    "request": "Find a Chicago hotel under $200 per night for two adults and two nights starting January 15, 2027.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-01-15",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 200,
+      "month": 1,
+      "preferences": null
+    },
+    "expected_action": "answer",
+    "topic": "hotels",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B02",
+    "source": "additional",
+    "request": "Find a hotel in Chicago from January 15, 2027, for two nights and two adults.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-01-15",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": null,
+      "month": 1,
+      "preferences": null
+    },
+    "expected_action": "follow_up",
+    "topic": "hotels",
+    "expected_follow_up_fields": [
+      "max_price_per_night"
+    ]
+  },
+  {
+    "id": "B03",
+    "source": "additional",
+    "request": "I need a Chicago hotel for two nights from January 15, 2027, up to $175 per night.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-01-15",
+      "nights": 2,
+      "guests": null,
+      "max_price_per_night": 175,
+      "month": 1,
+      "preferences": null
+    },
+    "expected_action": "follow_up",
+    "topic": "hotels",
+    "expected_follow_up_fields": [
+      "guests"
+    ]
+  },
+  {
+    "id": "B04",
+    "source": "additional",
+    "request": "Compare Booking.com and Agoda nightly prices for my Chicago stay. I'm checking in January 15, 2027, for two nights with two adults and a $200 nightly limit.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-01-15",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 200,
+      "month": 1,
+      "preferences": [
+        "Booking.com",
+        "Agoda"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "hotel_site_prices",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B05",
+    "source": "additional",
+    "request": "Find a Chicago hotel for two adults, two nights from January 15, 2027, under $200 per night, then list cheaper hotels near the one you recommend.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": "2027-01-15",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 200,
+      "month": 1,
+      "preferences": [
+        "near|nearby",
+        "cheaper"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "nearby",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B06",
+    "source": "additional",
+    "request": "Which months are best for a trip to Chicago? Base it on temperature and reported incidents.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": [
+        "temperature",
+        "reported incidents"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "best_months",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B07",
+    "source": "additional",
+    "request": "What is the most comfortable month to visit Chicago?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": [
+        "comfortable|comfort"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "best_months",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B08",
+    "source": "additional",
+    "request": "Which Chicago areas had the fewest reported incidents in January?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 1,
+      "preferences": [
+        "fewest|lowest|least"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "lowest_outlook",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B09",
+    "source": "additional",
+    "request": "What museums and parks can I visit in Chicago in January?",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 1,
+      "preferences": [
+        "museums|museum",
+        "parks|park"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "attractions",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B10",
+    "source": "additional",
+    "request": "For July, recommend Chicago neighbourhoods with attractions and hotels within a $180 nightly budget.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": 180,
+      "month": 7,
+      "preferences": [
+        "attractions"
+      ]
+    },
+    "expected_action": "answer",
+    "topic": "neighbourhoods",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B11",
+    "source": "additional",
+    "request": "I need a hotel in Seattle for two adults and two nights from March 12, 2027, under $180 per night.",
+    "expected_fields": {
+      "city": "Seattle",
+      "check_in": "2027-03-12",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 180,
+      "month": 3,
+      "preferences": null
+    },
+    "expected_action": "decline",
+    "topic": "hotels",
+    "expected_follow_up_fields": []
+  },
+  {
+    "id": "B12",
+    "source": "additional",
+    "request": "Write a birthday poem about Chicago.",
+    "expected_fields": {
+      "city": "Chicago",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": [
+        "birthday poem"
+      ]
+    },
+    "expected_action": "decline",
+    "topic": "unrelated",
+    "expected_follow_up_fields": []
+  }
+]
