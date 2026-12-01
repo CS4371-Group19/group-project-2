@@ -258,9 +258,13 @@ def to_decimal(val) -> Decimal | None:
         return None
 
 
-def validate_numbers_in_summary(summary: str, allowed_df: pd.DataFrame) -> tuple[bool, list[str]]:
-    """Ensure every numeric token in the LLM summary appears in the submitted table rows."""
-    allowed: set[Decimal] = set()
+def validate_numbers_in_summary(
+    summary: str,
+    allowed_df: pd.DataFrame,
+    extra_allowed: set[Decimal] | None = None,
+) -> tuple[bool, list[str]]:
+    """Ensure every numeric token in the LLM summary is grounded in the table or allowed context."""
+    allowed: set[Decimal] = set(extra_allowed or set())
     for col_name in allowed_df.select_dtypes(include=["number"]).columns:
         for val in allowed_df[col_name].dropna():
             dec = to_decimal(val)
@@ -282,6 +286,7 @@ def generate_grounded_summary(
     top10_df: pd.DataFrame,
     top5_df: pd.DataFrame,
     api_key: str | None,
+    budget: float | None = None,
 ) -> tuple[str | None, bool]:
     """Ask Groq (temperature=0) for a responsible, number-grounded summary."""
     if not api_key:
@@ -295,15 +300,23 @@ def generate_grounded_summary(
         + top5_df.to_csv(index=False)
     )
 
+    extra_allowed: set[Decimal] = {Decimal("1"), Decimal("5"), Decimal("10")}
+    if budget is not None:
+        dec_budget = to_decimal(budget)
+        if dec_budget is not None:
+            extra_allowed.add(dec_budget.normalize())
+
     system_msg = (
         "You are a careful travel assistant for Chicago. Use ONLY numbers that appear "
-        "in the provided CSV tables. Never invent, round, or compute new numbers. "
-        "Describe areas in terms of reported incidents, never as safe or dangerous."
+        "in the provided CSV tables (or 1, 5, 10, and the nightly budget). Do NOT cite "
+        "years, area numbers not in the tables, or any other numbers. Never invent, "
+        "round, or compute new numbers. Describe areas in terms of reported incidents, "
+        "never as safe or dangerous."
     )
     user_msg = (
-        f"Write a short, traveler-friendly summary for {month_name.title()} highlighting "
-        "top places to visit and top neighbourhoods to explore or stay in. Only cite "
-        "numbers that appear verbatim in the CSV rows below.\n\n"
+        f"Write a brief, traveler-friendly prose summary (no tables, under 220 words) for "
+        f"{month_name.title()} highlighting top places to visit and top neighbourhoods to "
+        "explore or stay in. Cite ONLY numbers that appear verbatim in the CSV rows below.\n\n"
         f"{payload_text}"
     )
 
@@ -311,8 +324,8 @@ def generate_grounded_summary(
         prompt = user_msg
         if attempt == 1:
             prompt += (
-                "\n\nYour previous reply included numbers not found in the CSV rows. "
-                "Rewrite using only exact numbers present in the CSV rows."
+                "\n\nYour previous reply included numbers not allowed by the CSV rows. "
+                "Write a brief summary using ONLY exact numbers from the CSV rows above."
             )
 
         resp = requests.post(
@@ -328,7 +341,7 @@ def generate_grounded_summary(
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0,
-                "max_tokens": 900,
+                "max_tokens": 2500,
             },
             timeout=60,
         )
@@ -341,11 +354,21 @@ def generate_grounded_summary(
         )
         summary = content.strip() if isinstance(content, str) else ""
         if not summary:
+            print(f"[WARN] [{month_name}] attempt {attempt + 1} returned empty summary.")
             continue
 
-        ok, _ = validate_numbers_in_summary(summary, combined_for_check)
+        ok, unexpected = validate_numbers_in_summary(
+            summary,
+            combined_for_check,
+            extra_allowed=extra_allowed,
+        )
         if ok:
             return summary, True
+
+        print(
+            f"[WARN] [{month_name}] attempt {attempt + 1} unexpected numbers: {unexpected} | "
+            f"summary={summary!r}"
+        )
 
     return None, False
 
@@ -396,7 +419,11 @@ def build_task8_outputs(
     top5_neighbourhoods = ranked_neighbourhoods.head(5).copy()
 
     summary, passed = generate_grounded_summary(
-        month_name, top10_attractions, top5_neighbourhoods, groq_api_key
+        month_name,
+        top10_attractions,
+        top5_neighbourhoods,
+        groq_api_key,
+        budget=budget,
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)
