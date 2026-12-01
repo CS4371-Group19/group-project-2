@@ -7,11 +7,6 @@
 
 This project analyzes reported crime incidents in Chicago from 2022 through 2024. Using Python and Apache Spark, incident records are collected, cleaned, validated, classified, and summarized to examine crime patterns across Chicago's community areas.
 
-The project consists of two main tasks:
-
-- **Task 1:** Data collection, cleaning, classification, and monthly summarization.
-- **Task 2:** Monthly neighbourhood comparisons and seasonal incident analysis.
-
 ## Technologies Used
 
 - Python
