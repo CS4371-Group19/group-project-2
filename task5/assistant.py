@@ -46,7 +46,9 @@ def groq(messages: list[dict[str, str]], json_mode: bool = False) -> str:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             last_request_path = CACHE_DIR / ".last_groq_request"
             if last_request_path.is_file():
-                elapsed = time.time() - float(last_request_path.read_text(encoding="utf-8"))
+                elapsed = time.time() - float(
+                    last_request_path.read_text(encoding="utf-8")
+                )
                 if elapsed < 1:
                     time.sleep(1 - elapsed)
             last_request_path.write_text(str(time.time()), encoding="utf-8")
@@ -59,10 +61,12 @@ def groq(messages: list[dict[str, str]], json_mode: bool = False) -> str:
             response.raise_for_status()
             reply = response.json()
             cache_path.write_text(
-                json.dumps({
-                    "retrieved_at": datetime.now(timezone.utc).isoformat(),
-                    "response": reply,
-                }),
+                json.dumps(
+                    {
+                        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                        "response": reply,
+                    }
+                ),
                 encoding="utf-8",
             )
     return reply["choices"][0]["message"]["content"]
@@ -75,8 +79,12 @@ def extract_fields(
         f"Current date: {today}\nConversation so far: {json.dumps(history[-8:])}\n"
         f"Latest user request: {message}\n"
         f"Extract these fields into JSON: {json.dumps(FIELDS)}. "
-        "Dates use YYYY-MM-DD. Use month number 1-12. Missing or unclear "
-        "values must be null. Guests means adults in one room. Do not guess."
+        "Dates use YYYY-MM-DD. Use month number 1-12. Guests means adults "
+        "sharing one room. For preferences, copy short, explicit preference "
+        "phrases from the conversation as a JSON array of strings, preserving "
+        'names and wording (for example, ["Millennium Park", "nearby", '
+        '"cheaper"]). Use null only when no preference is stated. Do not '
+        "infer preferences or turn general request details into preferences."
     )
     text = groq(
         [
@@ -97,8 +105,9 @@ def grounded_answer(question: str, facts: dict[str, object]) -> str:
             {
                 "role": "system",
                 "content": (
-                    "Answer using only the supplied results. Report incident counts as "
-                    "reported incidents, never as safety. Do not invent numbers."
+                    "Answer using only the supplied results and user preferences. "
+                    "Report incidents as reported incidents, never as safety. "
+                    "Do not invent facts or numbers."
                 ),
             },
             {
