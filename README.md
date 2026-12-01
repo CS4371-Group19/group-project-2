@@ -491,3 +491,30 @@ analysis. Add the final results to the team report after reviewing the cases.
 separately named offline evaluation files. Those files test app routing and data
 availability with mocked model responses. Use the live run for the submitted
 model scores.
+
+## Task 8: Places to Visit and Best Neighbourhoods
+
+Task 8 combines OpenStreetMap attraction data with Task 1/Task 2 monthly incident averages and Task 4 hotel data to rank places to visit and neighborhoods for a chosen month and nightly budget.
+
+The steps include:
+
+1. Retrieving named Chicago attractions from OpenStreetMap via the Overpass API (`tourism` and `leisure` features with coordinates and `wikipedia`/`wikidata` indicators), caching responses locally, and crediting OpenStreetMap contributors (ODbL).
+2. Mapping each attraction to an official Chicago community area using the point-in-polygon lookup (`find_community_area`) and calculating distance to nearby hotels with `haversine_km`.
+3. Adding each attraction's monthly average reported incidents (2022–2024), count of Task 4 hotels within 1 km, and cheapest nearby hotel and nightly price.
+4. Ranking attractions and outputting the top 10 (`t8_attractions_<month>.csv`), and ranking neighbourhoods by attraction count, monthly average reported incidents, budget-friendly hotel count (`<= --budget`), and median nightly price (`t8_neighbourhoods_<month>.csv`, top 5 highlighted).
+5. Generating a grounded summary via Groq (`openai/gpt-oss-120b` at `temperature=0`) using only numbers present in the tables and allowed context, validating numeric tokens in code before writing `t8_summary_<month>.md`, and describing areas in terms of reported incidents rather than safety or danger.
+
+Outputs:
+
+- `t8_attractions_<month>.csv`
+- `t8_neighbourhoods_<month>.csv`
+- `t8_summary_<month>.md`
+
+Running Task 8:
+
+From the repository root (after Task 1 boundaries and monthly data and Task 4 hotel data are available):
+
+```bash
+python task8/overpass_data.py
+PYTHONPATH=".:task4" python task8/best_places.py --months <month1> <month2> --budget 200
+example: ".:task4" python task8/best_places.py --months january july --budget 200
