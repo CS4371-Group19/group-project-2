@@ -21,11 +21,14 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUESTS_PATH = ROOT / "task7/requests.json"
 OUTPUT_DIR = ROOT / "task7/output"
 FOLLOW_UP_PROMPTS = {
-    "month": "Which month should I use",
-    "check_in": "What is your hotel check-in date",
-    "nights": "How many nights",
-    "guests": "How many adults",
-    "max_price_per_night": "What is your nightly budget",
+    "month": ("Which month should I use",),
+    "check_in": ("What is your hotel check-in date",),
+    "nights": ("How many nights",),
+    "guests": ("How many adults",),
+    "max_price_per_night": (
+        "What is your nightly budget",
+        "What is your maximum nightly budget",
+    ),
 }
 FACT_KEYS = {
     "outlook": ("month_outlook_top_five",),
@@ -35,8 +38,10 @@ FACT_KEYS = {
     "hotel_site_prices": ("affordable_hotels",),
     "nearby": ("nearby_hotels", "nearby_alternatives"),
     "best_months": ("best_months",),
-    "attractions": ("attractions",),
-    "neighbourhoods": ("neighbourhoods", "recommended_neighbourhoods"),
+    "attractions": ("attractions", "task8_attractions"),
+    "neighbourhoods": (
+        "neighbourhoods", "recommended_neighbourhoods", "task8_neighbourhoods",
+    ),
 }
 
 
@@ -91,11 +96,11 @@ def reply_action(reply: str, generated: bool) -> tuple[str, str]:
     lower = reply.casefold()
     if any(phrase in lower for phrase in (
         "supports chicago only", "only supports chicago",
-        "outside the scope", "only help with trip planning",
+        "outside the scope", "only help with trip planning", "chicago trips only",
     )):
         return "decline", ""
-    for field, prefix in FOLLOW_UP_PROMPTS.items():
-        if reply.startswith(prefix):
+    for field, prefixes in FOLLOW_UP_PROMPTS.items():
+        if reply.startswith(prefixes):
             return "follow_up", field
     if generated:
         return "answer", ""
