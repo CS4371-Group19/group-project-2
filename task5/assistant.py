@@ -46,7 +46,9 @@ def groq(messages: list[dict[str, str]], json_mode: bool = False) -> str:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             last_request_path = CACHE_DIR / ".last_groq_request"
             if last_request_path.is_file():
-                elapsed = time.time() - float(last_request_path.read_text(encoding="utf-8"))
+                elapsed = time.time() - float(
+                    last_request_path.read_text(encoding="utf-8")
+                )
                 if elapsed < 1:
                     time.sleep(1 - elapsed)
             last_request_path.write_text(str(time.time()), encoding="utf-8")
@@ -59,10 +61,12 @@ def groq(messages: list[dict[str, str]], json_mode: bool = False) -> str:
             response.raise_for_status()
             reply = response.json()
             cache_path.write_text(
-                json.dumps({
-                    "retrieved_at": datetime.now(timezone.utc).isoformat(),
-                    "response": reply,
-                }),
+                json.dumps(
+                    {
+                        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                        "response": reply,
+                    }
+                ),
                 encoding="utf-8",
             )
     return reply["choices"][0]["message"]["content"]

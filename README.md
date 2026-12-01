@@ -428,14 +428,17 @@ the New conversation button clears both the transcript and collected fields.
 
 The Map tab lets the user choose a month and nightly budget. It shows cached Task 4
 hotel coordinates and Task 8 attraction coordinates in different colors, followed
-by the top five neighbourhoods and available hotel/attraction tables. Hotel prices
-show their provider source, retrieval time, and cache age. OpenStreetMap is credited
-for map tiles. Task 8 attraction tables appear once Task 8 has generated its files.
+by the Task 8 top five neighbourhoods and the top ten attractions. It also shows
+Task 2's top five by average reported incidents and hotels within budget. Hotel
+prices include their provider source, retrieval time, and cache age. OpenStreetMap
+is credited for map tiles.
 
-Task 1 monthly summaries and Task 8 attraction CSVs are cached in Streamlit for the
-session. Hotel searches reuse Task 4's on-disk cache and Streamlit's data cache, so
-reruns do not make repeat calls. The chat never fetches live prices; it reports when
-no matching cached price search is available. API keys are read server-side from
+Task 1 monthly summaries and Task 8 CSVs are cached in Streamlit for the session.
+The Task 8 cache refreshes when an output file changes. Hotel searches reuse Task 4's
+on-disk cache and Streamlit's data cache, so reruns do not repeat work. Hotel queries
+ask for check-in, nights, guests, and budget; neighbourhood, attraction, and best-month
+questions do not ask for hotel booking details. The chat only uses a matching Task 4
+cached search and reports when one is unavailable. API keys are read server-side from
 `.env` and are not shown in the interface.
 
 The chat reads the Task 6 top three for best-month questions. These questions do

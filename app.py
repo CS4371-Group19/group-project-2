@@ -15,7 +15,7 @@ from task4.hotel_search import search_hotels, validate_search
 ROOT = Path(__file__).resolve().parent
 T2_PATH = ROOT / "task1/data/neighbourhood_month.parquet"
 HOTEL_PATH = ROOT / "task4/output/t4_hotels.csv"
-ATTRACTION_PATH = ROOT / "task8/output"
+TASK8_OUTPUT_PATH = ROOT / "task8/output"
 BEST_MONTH_PATH = ROOT / "task6/output/t6_best_months.csv"
 BEST_MONTH_SOURCES = "Sources: Chicago temperature data (2020–2024) and Task 1 reported incidents (2022–2024)."
 BEST_MONTH_QUESTION = re.compile(
@@ -63,12 +63,25 @@ def monthly_outlook(month: int) -> pd.DataFrame:
 
 
 @st.cache_data
-def load_attractions(month: int) -> pd.DataFrame:
-    # Task 8 outputs are optional until that part has been implemented.
-    path = ATTRACTION_PATH / f"t8_attractions_{MONTHS[month - 1].lower()}.csv"
-    if not path.exists():
-        return pd.DataFrame()
+def load_task8_table(path: Path, modified_at: int) -> pd.DataFrame:
     return pd.read_csv(path)
+
+
+def task8_table(filename: str) -> pd.DataFrame:
+    path = TASK8_OUTPUT_PATH / filename
+    if not path.is_file():
+        return pd.DataFrame()
+    return load_task8_table(path, path.stat().st_mtime_ns)
+
+
+def load_attractions(month: int) -> pd.DataFrame:
+    month_name = MONTHS[month - 1].lower()
+    return task8_table(f"t8_attractions_{month_name}.csv")
+
+
+def load_task8_neighbourhoods(month: int) -> pd.DataFrame:
+    month_name = MONTHS[month - 1].lower()
+    return task8_table(f"t8_neighbourhoods_{month_name}.csv")
 
 
 @st.cache_data
@@ -106,15 +119,23 @@ def chat_page() -> None:
         with st.expander("Best months to visit Chicago"):
             rows = load_best_months(BEST_MONTH_PATH, BEST_MONTH_PATH.stat().st_mtime_ns)
             st.dataframe(
-                pd.DataFrame(rows)[[
-                    "rank", "month_name", "avg_temperature_f", "avg_reported_incidents", "score",
-                ]].rename(columns={
-                    "rank": "Rank",
-                    "month_name": "Month",
-                    "avg_temperature_f": "Average temperature (°F)",
-                    "avg_reported_incidents": "Average reported incidents",
-                    "score": "Score",
-                }),
+                pd.DataFrame(rows)[
+                    [
+                        "rank",
+                        "month_name",
+                        "avg_temperature_f",
+                        "avg_reported_incidents",
+                        "score",
+                    ]
+                ].rename(
+                    columns={
+                        "rank": "Rank",
+                        "month_name": "Month",
+                        "avg_temperature_f": "Average temperature (°F)",
+                        "avg_reported_incidents": "Average reported incidents",
+                        "score": "Score",
+                    }
+                ),
                 hide_index=True,
             )
             st.caption(BEST_MONTH_SOURCES)
@@ -155,67 +176,83 @@ def chat_page() -> None:
         )
         fields = st.session_state.request_fields
 
-        # Ask for missing required details before loading project data.
-        if fields.get("city", "Chicago").casefold() != "chicago":
+        # Only hotel searches need the booking details required by Task 4.
+        city = fields.get("city")
+        if city is None:
+            answer = "This assistant can help with Chicago trips only."
+        elif str(city).casefold() != "chicago":
             answer = "This project supports Chicago only."
         elif best_month_request:
             answer = best_month_answer(question)
         else:
-            missing = [
-                key
-                for key in (
-                    "month",
-                    "check_in",
-                    "nights",
-                    "guests",
-                    "max_price_per_night",
+            month = fields.get("month")
+            hotel_request = bool(
+                re.search(
+                    r"\b(hotel|lodging|stay|cheaper|booking|motel|accommodation)\b",
+                    question,
+                    re.I,
                 )
-                if fields.get(key) is None
-            ]
+            )
+            hotel_fields = ("check_in", "nights", "guests", "max_price_per_night")
+            if month is None and fields.get("check_in"):
+                month = date.fromisoformat(str(fields["check_in"])).month
+
+            missing = []
+            if month is None:
+                missing.append("month")
+            if hotel_request:
+                missing.extend(key for key in hotel_fields if fields.get(key) is None)
+
             if missing:
                 prompts = {
-                    "month": "Which month should I use for the neighbourhood outlook?",
+                    "month": "Which month should I use for the neighbourhood or attraction results?",
                     "check_in": "What is your hotel check-in date?",
                     "nights": "How many nights will you stay?",
                     "guests": "How many adults will share one room?",
-                    "max_price_per_night": "What is your nightly budget in USD?",
+                    "max_price_per_night": "What is your maximum nightly budget in USD?",
                 }
                 answer = prompts[missing[0]]
             else:
-                month = int(fields["month"])
-                budget = float(fields["max_price_per_night"])
-                start = date.fromisoformat(str(fields["check_in"]))
-                nights = int(fields["nights"])
-                guests = int(fields["guests"])
-                issue = validate_search("Chicago", start, nights, guests, budget)
-                if issue:
-                    answer = issue
-                else:
-                    # Reuse Task 4 cache and ground the reply in project outputs.
-                    with st.spinner(
-                        "Loading cached hotel prices and neighbourhood results..."
-                    ):
-                        hotels, warnings = cached_hotel_search(
-                            start, nights, guests, budget
+                facts: dict[str, object] = {
+                    "user_preferences": fields.get("preferences"),
+                    "month_outlook_top_five": monthly_outlook(int(month))
+                    .head(5)
+                    .to_dict("records"),
+                    "task8_attractions": load_attractions(int(month))
+                    .head(10)
+                    .to_dict("records"),
+                    "task8_neighbourhoods": load_task8_neighbourhoods(int(month))
+                    .head(5)
+                    .to_dict("records"),
+                }
+
+                if hotel_request:
+                    start = date.fromisoformat(str(fields["check_in"]))
+                    nights = int(fields["nights"])
+                    guests = int(fields["guests"])
+                    budget = float(fields["max_price_per_night"])
+                    issue = validate_search("Chicago", start, nights, guests, budget)
+                    if issue:
+                        answer = issue
+                    else:
+                        with st.spinner("Loading cached Task 4 hotel prices..."):
+                            hotels, warnings = cached_hotel_search(
+                                start, nights, guests, budget
+                            )
+                        facts["affordable_hotels"] = (
+                            hotels.loc[hotels.within_budget == 1]
+                            .head(10)
+                            .to_dict("records")
+                            if not hotels.empty
+                            else []
                         )
-                    outlook = monthly_outlook(month)
-                    attractions = load_attractions(month)
-                    facts = {
-                        "user_preferences": fields.get("preferences"),
-                        "month_outlook_top_five": outlook.head(5).to_dict("records"),
-                        "affordable_hotels": hotels.loc[hotels.within_budget == 1]
-                        .head(10)
-                        .to_dict("records")
-                        if not hotels.empty
-                        else [],
-                        "attractions": attractions.head(10).to_dict("records")
-                        if not attractions.empty
-                        else [],
-                        "hotel_warnings": warnings,
-                    }
+                        facts["hotel_warnings"] = warnings
+                        answer = grounded_answer(question, facts)
+                else:
                     answer = grounded_answer(question, facts)
-                    if unsupported_numbers(answer, facts):
-                        answer = "I could not verify the numbers in that reply against the project data."
+
+                if unsupported_numbers(answer, facts):
+                    answer = "I could not verify the numbers in that reply against the project data."
     except (ValueError, KeyError, OSError, requests.RequestException) as error:
         answer = f"I could not complete that request: {error}"
 
@@ -243,6 +280,7 @@ def map_page() -> None:
         hotel_data = hotel_data.loc[hotel_data.nightly_price <= budget]
 
     attractions = load_attractions(month)
+    neighbourhoods = load_task8_neighbourhoods(month)
 
     # Use valid hex colours so hotel and attraction markers differ.
     points: list[dict[str, object]] = []
@@ -285,7 +323,13 @@ def map_page() -> None:
         st.subheader("Top ten places to visit")
         st.dataframe(attractions.head(10), hide_index=True)
     else:
-        st.info("Task 8 attraction results are not available yet.")
+        st.info("Task 8 attraction results are not available for this month.")
+
+    if not neighbourhoods.empty:
+        st.subheader("Top five neighbourhoods from Task 8")
+        st.dataframe(neighbourhoods.head(5), hide_index=True)
+    else:
+        st.info("Task 8 neighbourhood results are not available for this month.")
     st.caption(
         "Incident source: Task 1. Hotel prices: Task 4 cache. Map tiles: OpenStreetMap contributors. Blue markers are hotels; orange markers are attractions."
     )
