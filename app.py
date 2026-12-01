@@ -201,6 +201,7 @@ def chat_page() -> None:
                     outlook = monthly_outlook(month)
                     attractions = load_attractions(month)
                     facts = {
+                        "user_preferences": fields.get("preferences"),
                         "month_outlook_top_five": outlook.head(5).to_dict("records"),
                         "affordable_hotels": hotels.loc[hotels.within_budget == 1]
                         .head(10)

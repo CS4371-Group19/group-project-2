@@ -75,8 +75,12 @@ def extract_fields(
         f"Current date: {today}\nConversation so far: {json.dumps(history[-8:])}\n"
         f"Latest user request: {message}\n"
         f"Extract these fields into JSON: {json.dumps(FIELDS)}. "
-        "Dates use YYYY-MM-DD. Use month number 1-12. Missing or unclear "
-        "values must be null. Guests means adults in one room. Do not guess."
+        "Dates use YYYY-MM-DD. Use month number 1-12. Guests means adults "
+        "sharing one room. For preferences, copy short, explicit preference "
+        "phrases from the conversation as a JSON array of strings, preserving "
+        'names and wording (for example, ["Millennium Park", "nearby", '
+        '"cheaper"]). Use null only when no preference is stated. Do not '
+        "infer preferences or turn general request details into preferences."
     )
     text = groq(
         [
@@ -97,8 +101,9 @@ def grounded_answer(question: str, facts: dict[str, object]) -> str:
             {
                 "role": "system",
                 "content": (
-                    "Answer using only the supplied results. Report incident counts as "
-                    "reported incidents, never as safety. Do not invent numbers."
+                    "Answer using only the supplied results and user preferences. "
+                    "Report incidents as reported incidents, never as safety. "
+                    "Do not invent facts or numbers."
                 ),
             },
             {

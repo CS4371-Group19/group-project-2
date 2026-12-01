@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 try:
     from task4.geography import find_community_area, haversine_km, load_boundaries
 except ImportError:
-    from geography import find_community_area, haversine_km, load_boundaries
+    from task4.geography import find_community_area, haversine_km, load_boundaries
 
 
 ROOT = Path(__file__).resolve().parents[1]
