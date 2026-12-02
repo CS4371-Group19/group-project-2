@@ -113,58 +113,20 @@ Group19-Chicago-GP2/
 
 ### Requirements
 
-- Python 3.10 or newer
-- Java 17
-- Apache Spark through PySpark
-- Socrata API application token
-- Groq API key
+Python 3.10+, Java 17, PySpark, and the API keys needed for the tasks you run.
 
-### 1. Clone the Repository
+On macOS, set up the project environment with:
 
 ```bash
-git clone <repository-url>
-cd Group19-Chicago-GP2
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
 ```
 
-### 2. Create a Virtual Environment
-
-For Windows PowerShell:
-
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-### 3. Install Dependencies
-
-```powershell
-pip install -r requirements.txt
-```
-
-### 4. Configure Environment Variables
-
-Create a `.env` file in the project root using `.env.example` as a template.
-
-Add the required credentials:
-
-```env
-CHICAGO_APP_TOKEN=your_socrata_app_token
-GROQ_API_KEY=your_groq_api_key
-```
-
-Keep your actual `.env` file private and do not commit it to the repository.
-
-### 5. Configure Java and Hadoop
-
-Make sure Java 17 is installed and available in your system PATH.
-
-Verify the installation:
-
-```powershell
-java -version
-```
-
-For Windows systems running PySpark, Hadoop Windows utilities may also be required. Configure `JAVA_HOME` and `HADOOP_HOME` as appropriate for your installation.
+Add `CHICAGO_APP_TOKEN`, `GROQ_API_KEY`, and, for Task 3, `GEMINI_API_KEY` to
+`.env` as needed. Keep the file private and out of Git. PySpark tasks require
+Java 17; Windows users may also need Hadoop utilities.
 
 ## Running the Project
 
@@ -291,29 +253,9 @@ Outputs are written to `task3/output/`:
 - `t3_metrics.txt`: aggregate metrics, coverage problems, method definitions, and
   completion status for the report.
 
-Averages divide Task 1 totals by all 36 study months. Spearman correlation uses
-average ranks for ties, comparing the model's rating against the actual average.
-Model top-five ties are broken by descending estimated incidents and then
-alphabetical name; real top-five ties use alphabetical name. Invented names remain
-in the model ranking so they cannot improve its score. The median percentage error
-is the median **absolute** percentage error; actual zeroes are excluded and counted
-separately. Constant ratings or too few matches produce an undefined (`null`)
-correlation, not a zero. Correlation and error use matched names only, so always
-read them alongside skipped/invented names and matched coverage.
-
-JSON validation rejects malformed structures, duplicate names, invalid ratings,
-non-numeric estimates, negative estimates, and non-finite values. Name matching
-ignores only case and surrounding whitespace. Missing and invented names are
-reported, not silently repaired. Failed responses are preserved without asking the
-model to revise its answer, avoiding a different experimental treatment. HTTP
-failures are cached too; inspect the failed cache entry and resolve the cause
-before removing that entry for an intentional retry. A missing key, cache miss,
-invalid answer, or failed request is reported on screen and marks the report
-incomplete. Partial outputs are not a completed experiment.
-
-The empirical report conclusion must use the completed four-condition metrics;
-do not draw a conclusion from synthetic tests or failed calls. Reported incident
-counts measure reports, not a visitor's personal risk.
+Task 3 reports rank correlation, top-five overlap, median absolute percentage
+error, and missing or invented neighbourhoods. Interpret the metrics alongside
+matched-name coverage; model-produced incident counts are estimates, not facts.
 
 Provider references: [Groq chat API](https://console.groq.com/docs/api-reference)
 and [Gemini content API](https://ai.google.dev/api/generate-content).
@@ -430,78 +372,28 @@ Run the Streamlit app from the project root after installing `requirements.txt`:
 streamlit run app.py
 ```
 
-`app.py` renders the chat, hotel search and map pages. The supporting Task 5 modules separate
-the remaining responsibilities:
+`app.py` provides a Chicago trip-planning chat, hotel search, and map. The chat
+asks for missing trip details, uses project data to answer, and shows source and
+cached-price information. The map displays hotels and attractions with OpenStreetMap
+credit. Start the app locally with the command above; API keys stay in `.env`.
 
-- `task5/chat.py`: request handling, follow-ups and conversation state.
-- `task5/hotel_page.py`: live/cache controls and hotel selection for nearby results.
-- `task5/project_data.py`: cached project tables and facts for recommendations.
-- `task5/responses.py`: answer validation and source-table fallbacks.
-- `task5/sources.py`: source captions and hotel retrieval times and ages.
-- `task5/assistant.py`: Groq calls, field extraction and grounded generation.
-- `task5/routing.py` and `task5/number_check.py`: intent routing and numeric checks.
+## 10-Minute Demo
 
-Set `GROQ_API_KEY` in the local `.env` file. The app uses Groq's
-`openai/gpt-oss-120b` model to extract request fields and write a reply from the
-project results. It supports Chicago only. Missing trip details trigger a follow-up;
-the New conversation button clears both the transcript and collected fields.
-The chat retains the last active request for follow-ups such as "What about
-July?" and collects the relevant result tables for combined requests about
-reported incidents, hotels, nearby alternatives and places to visit.
+Start `streamlit run app.py` before the demo and keep the app and output files ready.
+Do not run data downloads or Spark jobs during the demo. Use one prepared request
+with cached hotel prices.
 
-The Map tab lets the user choose a month and nightly budget. It shows cached Task 4
-hotel coordinates and Task 8 attraction coordinates in different colors, followed
-by the Task 8 top five neighbourhoods and the top ten attractions. It also shows
-Task 2's top five by average reported incidents and hotels within budget.
-Neighbourhood rankings are recalculated for the selected month and budget using
-the saved hotel snapshot. Hotel source tables show retrieval times and current
-ages; saved prices are labelled as cached snapshots. OpenStreetMap is credited
-for map tiles. Chat answers retain their price provenance across reruns, including
-when the generated text omits these details.
-
-The Hotels tab has a live/cache price-source control and a search-size setting,
-which also apply to hotel requests in chat. Cached mode is the default. Live mode
-refreshes Task 4 prices and falls back to matching cached responses when the
-provider fails. Use 20 hotels for a shorter live demo, then repeat the same stay
-and search size in cached mode. Search results remain in session state; changing
-the nearby-hotel selection does not repeat the API search.
-
-The results explicitly show the cheapest hotel within budget and the cheapest
-within budget outside the check-in month's Task 2 top-five incident areas. Select
-any returned hotel to list every other retrieved hotel within 2 km, cheapest
-first. This selection also supplies the origin for nearby requests in chat.
-Prices retain their source, retrieval time, warnings and recalculated age.
-
-Task 1 monthly summaries and hotel snapshots are cached in Streamlit. Attraction
-rankings for all twelve months are computed with the existing Task 8 functions
-from cached OpenStreetMap data, hotel prices and Task 1 incidents. These rankings
-are cached and refresh when the source files change. Hotel queries ask for
-check-in, nights, guests, and budget; neighbourhood, attraction, and best-month
-questions do not ask for hotel booking details. API keys are read server-side
-from `.env` and are not shown in the interface.
-
-For grounded answers, Groq returns JSON selecting the result sections and columns.
-The app validates those references and renders each value beside its original
-hotel, attraction, neighbourhood or month. The model cannot supply replacement
-prices or counts. The numeric check also accepts Unicode thousands separators.
-If the summary is invalid, too large, rate-limited or unavailable, the app shows
-the source tables. If request extraction is unavailable, it retains conversation
-state and asks the user to retry; the cached Hotels and Map tabs remain usable.
-
-`task5/t5_transcripts.md` contains five recorded conversations from the local app,
-including missing-city and missing-month follow-ups and an unsupported city.
-
-The chat reads the Task 6 top three for best-month questions. These questions do
-not require hotel booking details. Groq responses are cached with retrieval times,
-and a numeric claim is displayed only when its number occurs in the supplied
-facts. Tables are sent to Groq as CSV to reduce request size. If a draft fails
-the check or Groq rejects an oversized summary request, the app shows the source
-tables directly. Prior assistant answers are limited in extraction context so
-large result tables do not accumulate in later requests.
-
-The initial app version was checked by starting the local Streamlit server at
-`http://localhost:8502`; its map uses valid hex marker colors (blue for hotels,
-orange for attractions).
+1. **Tasks 1–2:** show the cleaning counts, then one monthly outlook and explain
+   the average and seasonal ratio.
+2. **Tasks 3 and 6:** show the LLM-versus-data comparison, then the best-month
+   ranking and its scoring rule.
+3. **Task 4:** show per-site hotel prices, retrieval time, cheapest option, and
+   nearby alternatives. Note any unavailable cached rates.
+4. **Tasks 5 and 7:** ask one trip question in the app, show its answer and sources,
+   then show the evaluation results and briefly mention the hotel case without a
+   matching cache.
+5. **Task 8:** show one month's top attractions and neighbourhoods, and credit
+   OpenStreetMap. Describe counts as reported incidents, not visitor safety.
 
 ## Task 6: Best Month to Visit
 
@@ -534,26 +426,10 @@ Set `GROQ_API_KEY` in the local `.env` and run from the repository root:
 python -m task7.evaluate --mode live
 ```
 
-The evaluator enters each request in a fresh session of the actual Streamlit app;
-a separate Streamlit server is not required. Live mode uses Groq for extraction
-and answer generation, while hotel searches use cached Task 4 prices. Groq calls
-are spaced at least fifteen seconds apart, with at most one retry on HTTP 429.
-A numeric Retry-After value is respected up to seventy seconds; longer waits stop
-with the provider error. Successful responses are cached, so repeat runs may
-reuse them.
-
-For each request, the evaluator records extracted fields, the app's action,
-number-check results, elapsed time and outbound API attempts. It also saves the
-supplied facts, original draft, final reply and whether a source-data fallback
-was used. Timing includes pacing and retries; API counts exclude disk-cache hits.
-Preferences are compared using required text fragments and listed alternatives,
-rather than exact array equality.
-
-The number-check rate covers generated replies only. It compares numeric tokens
-against the supplied display values, excluding Markdown list markers. A rejected
-draft can still yield a successful answer through the source-table fallback, so
-fallback usage and answer-route success are reported separately. Numeric token
-agreement does not establish correct attribution or complete answer quality.
+The evaluator runs each request in a fresh Streamlit session and records field
+matches, answer checks, follow-ups/refusals, elapsed time, and API calls. Hotel
+searches use cached prices. Review any unavailable hotel cases in the failure
+analysis; offline fixture results do not measure model quality.
 
 Results are written to `task7/output/` by default:
 
@@ -592,7 +468,7 @@ The steps include:
 2. Mapping each attraction to an official Chicago community area using the point-in-polygon lookup (`find_community_area`) and calculating distance to nearby hotels with `haversine_km`.
 3. Adding each attraction's monthly average reported incidents (2022–2024), count of Task 4 hotels within 1 km, and cheapest nearby hotel and nightly price.
 4. Ranking attractions and outputting the top 10 (`t8_attractions_<month>.csv`), and ranking neighbourhoods by attraction count, monthly average reported incidents, budget-friendly hotel count (`<= --budget`), and median nightly price (`t8_neighbourhoods_<month>.csv`, top 5 highlighted).
-5. Generating a grounded summary via Groq (`openai/gpt-oss-120b` at `temperature=0`) using only numbers present in the tables and allowed context, validating numeric tokens in code before writing `t8_summary_<month>.md`, and describing areas in terms of reported incidents rather than safety or danger.
+5. Generating a short summary from the ranked tables and checking its numbers against the supplied data before writing `t8_summary_<month>.md`.
 
 Outputs:
 
