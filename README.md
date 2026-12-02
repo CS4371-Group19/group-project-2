@@ -377,24 +377,6 @@ asks for missing trip details, uses project data to answer, and shows source and
 cached-price information. The map displays hotels and attractions with OpenStreetMap
 credit. Start the app locally with the command above; API keys stay in `.env`.
 
-## 10-Minute Demo
-
-Start `streamlit run app.py` before the demo and keep the app and output files ready.
-Do not run data downloads or Spark jobs during the demo. Use one prepared request
-with cached hotel prices.
-
-1. **Tasks 1–2:** show the cleaning counts, then one monthly outlook and explain
-   the average and seasonal ratio.
-2. **Tasks 3 and 6:** show the LLM-versus-data comparison, then the best-month
-   ranking and its scoring rule.
-3. **Task 4:** show per-site hotel prices, retrieval time, cheapest option, and
-   nearby alternatives. Note any unavailable cached rates.
-4. **Tasks 5 and 7:** ask one trip question in the app, show its answer and sources,
-   then show the evaluation results and briefly mention the hotel case without a
-   matching cache.
-5. **Task 8:** show one month's top attractions and neighbourhoods, and credit
-   OpenStreetMap. Describe counts as reported incidents, not visitor safety.
-
 ## Task 6: Best Month to Visit
 
 Extract `city_temperature.csv` from the course dataset ZIP, then run the following
