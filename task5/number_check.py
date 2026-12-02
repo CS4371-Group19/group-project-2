@@ -1,12 +1,13 @@
 """Check that every numeric token in a reply is present in the supplied facts."""
 
 import re
+from collections.abc import Iterator
 from decimal import Decimal
 
 NUMBER = re.compile(r"(?<![\d.])[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)")
 
 
-def _fact_values(facts):
+def _fact_values(facts: object) -> Iterator[str]:
     if isinstance(facts, dict):
         for value in facts.values():
             yield from _fact_values(value)
@@ -18,6 +19,9 @@ def _fact_values(facts):
 
 
 def unsupported_numbers(reply: str, facts: dict[str, object]) -> list[str]:
+    # Markdown list ordinals describe layout, not measurements. Do not remove
+    # numbers elsewhere, including numeric claims at the beginning of a line.
+    reply = re.sub(r"(?m)^\s*\d+[.)][ \t]+(?=\S)", "", reply)
     allowed = {
         Decimal(token.replace(",", ""))
         for value in _fact_values(facts)

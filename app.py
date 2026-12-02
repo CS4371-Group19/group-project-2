@@ -1,115 +1,25 @@
-"""SafeStay local Streamlit app for Tasks 2, 4, 6, and 8."""
-
-import re
-from datetime import date
-from pathlib import Path
+"""SafeStay Streamlit pages for trip planning and the project map."""
 
 import pandas as pd
-import requests
 import streamlit as st
 
-from task5.assistant import extract_fields, grounded_answer
-from task5.number_check import unsupported_numbers
-from task4.hotel_search import search_hotels, validate_search
-
-ROOT = Path(__file__).resolve().parent
-T2_PATH = ROOT / "task1/data/neighbourhood_month.parquet"
-HOTEL_PATH = ROOT / "task4/output/t4_hotels.csv"
-TASK8_OUTPUT_PATH = ROOT / "task8/output"
-BEST_MONTH_PATH = ROOT / "task6/output/t6_best_months.csv"
-BEST_MONTH_SOURCES = "Sources: Chicago temperature data (2020–2024) and Task 1 reported incidents (2022–2024)."
-BEST_MONTH_QUESTION = re.compile(
-    r"\b(?:best|ideal|most comfortable)\s+(?:time|months?)\b"
-    r"|\bmonths?\b[^?]*\b(?:best|ideal|most comfortable)\b",
-    re.IGNORECASE,
+from task5.chat import respond_to_question
+from task5.project_data import (
+    BEST_MONTH_PATH,
+    BEST_MONTH_SOURCES,
+    HOTEL_PATH,
+    MONTHS,
+    load_attractions,
+    load_best_months,
+    load_task8_neighbourhoods,
+    monthly_outlook,
 )
-MONTHS = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-]
 
 st.set_page_config(page_title="SafeStay Chicago", layout="wide")
 st.title("SafeStay Chicago")
 st.caption(
     "Trip planning from reported incidents, hotel prices, and local attractions."
 )
-
-
-@st.cache_data
-def monthly_outlook(month: int) -> pd.DataFrame:
-    # Include all 77 areas so places with no reports remain in the ranking.
-    monthly = pd.read_parquet(T2_PATH)
-    subset = monthly.loc[monthly.year.between(2022, 2024) & (monthly.month == month)]
-    totals = subset.groupby("community_area").agg(
-        incidents=("total_incidents", "sum"),
-        persons=("persons_incidents", "sum"),
-        property=("property_incidents", "sum"),
-    )
-    areas = pd.DataFrame({"community_area": [str(value) for value in range(1, 78)]})
-    areas = areas.merge(totals, left_on="community_area", right_index=True, how="left")
-    areas = areas.fillna(0)
-    areas["average_incidents"] = areas.incidents / 3
-    return areas.sort_values("average_incidents", ascending=False)
-
-
-@st.cache_data
-def load_task8_table(path: Path, modified_at: int) -> pd.DataFrame:
-    return pd.read_csv(path)
-
-
-def task8_table(filename: str) -> pd.DataFrame:
-    path = TASK8_OUTPUT_PATH / filename
-    if not path.is_file():
-        return pd.DataFrame()
-    return load_task8_table(path, path.stat().st_mtime_ns)
-
-
-def load_attractions(month: int) -> pd.DataFrame:
-    month_name = MONTHS[month - 1].lower()
-    return task8_table(f"t8_attractions_{month_name}.csv")
-
-
-def load_task8_neighbourhoods(month: int) -> pd.DataFrame:
-    month_name = MONTHS[month - 1].lower()
-    return task8_table(f"t8_neighbourhoods_{month_name}.csv")
-
-
-@st.cache_data
-def load_best_months(path: Path, modified_at: int) -> list[dict[str, object]]:
-    return pd.read_csv(path).nsmallest(3, "rank").to_dict("records")
-
-
-def best_month_answer(question: str) -> str:
-    if not BEST_MONTH_PATH.is_file():
-        return "The best-month rankings are not available yet."
-    months = load_best_months(BEST_MONTH_PATH, BEST_MONTH_PATH.stat().st_mtime_ns)
-    facts = {"best_months": months}
-    reply = grounded_answer(question, facts)
-    if not unsupported_numbers(reply, facts):
-        return reply
-    rows = [
-        f"- {row['month_name']}: average temperature {row['avg_temperature_f']:.2f} °F, "
-        f"average reported incidents {row['avg_reported_incidents']:,.2f}."
-        for row in months
-    ]
-    return "Here are the three highest-ranked months from Task 6:\n" + "\n".join(rows)
-
-
-@st.cache_data
-def cached_hotel_search(
-    check_in: date, nights: int, guests: int, budget: float
-) -> tuple[pd.DataFrame, list[str]]:
-    return search_hotels(check_in, nights, guests, budget, offline=True)
 
 
 def chat_page() -> None:
@@ -147,6 +57,8 @@ def chat_page() -> None:
     if st.button("New conversation"):
         st.session_state.messages = []
         st.session_state.request_fields = {}
+        st.session_state.pop("pending_topic", None)
+        st.session_state.pop("pending_question", None)
         st.rerun()
 
     for message in st.session_state.messages:
@@ -163,98 +75,7 @@ def chat_page() -> None:
     with st.chat_message("user"):
         st.markdown(question)
 
-    # Extract fields with the recent conversation so follow-up answers are retained.
-    best_month_request = bool(BEST_MONTH_QUESTION.search(question))
-    try:
-        history = [
-            {"role": item["role"], "content": item["content"]}
-            for item in st.session_state.messages[:-1]
-        ]
-        fields = extract_fields(question, date.today().isoformat(), history)
-        st.session_state.request_fields.update(
-            {key: value for key, value in fields.items() if value is not None}
-        )
-        fields = st.session_state.request_fields
-
-        # Only hotel searches need the booking details required by Task 4.
-        city = fields.get("city")
-        if city is None:
-            answer = "This assistant can help with Chicago trips only."
-        elif str(city).casefold() != "chicago":
-            answer = "This project supports Chicago only."
-        elif best_month_request:
-            answer = best_month_answer(question)
-        else:
-            month = fields.get("month")
-            hotel_request = bool(
-                re.search(
-                    r"\b(hotel|lodging|stay|cheaper|booking|motel|accommodation)\b",
-                    question,
-                    re.I,
-                )
-            )
-            hotel_fields = ("check_in", "nights", "guests", "max_price_per_night")
-            if month is None and fields.get("check_in"):
-                month = date.fromisoformat(str(fields["check_in"])).month
-
-            missing = []
-            if month is None:
-                missing.append("month")
-            if hotel_request:
-                missing.extend(key for key in hotel_fields if fields.get(key) is None)
-
-            if missing:
-                prompts = {
-                    "month": "Which month should I use for the neighbourhood or attraction results?",
-                    "check_in": "What is your hotel check-in date?",
-                    "nights": "How many nights will you stay?",
-                    "guests": "How many adults will share one room?",
-                    "max_price_per_night": "What is your maximum nightly budget in USD?",
-                }
-                answer = prompts[missing[0]]
-            else:
-                facts: dict[str, object] = {
-                    "user_preferences": fields.get("preferences"),
-                    "month_outlook_top_five": monthly_outlook(int(month))
-                    .head(5)
-                    .to_dict("records"),
-                    "task8_attractions": load_attractions(int(month))
-                    .head(10)
-                    .to_dict("records"),
-                    "task8_neighbourhoods": load_task8_neighbourhoods(int(month))
-                    .head(5)
-                    .to_dict("records"),
-                }
-
-                if hotel_request:
-                    start = date.fromisoformat(str(fields["check_in"]))
-                    nights = int(fields["nights"])
-                    guests = int(fields["guests"])
-                    budget = float(fields["max_price_per_night"])
-                    issue = validate_search("Chicago", start, nights, guests, budget)
-                    if issue:
-                        answer = issue
-                    else:
-                        with st.spinner("Loading cached Task 4 hotel prices..."):
-                            hotels, warnings = cached_hotel_search(
-                                start, nights, guests, budget
-                            )
-                        facts["affordable_hotels"] = (
-                            hotels.loc[hotels.within_budget == 1]
-                            .head(10)
-                            .to_dict("records")
-                            if not hotels.empty
-                            else []
-                        )
-                        facts["hotel_warnings"] = warnings
-                        answer = grounded_answer(question, facts)
-                else:
-                    answer = grounded_answer(question, facts)
-
-                if unsupported_numbers(answer, facts):
-                    answer = "I could not verify the numbers in that reply against the project data."
-    except (ValueError, KeyError, OSError, requests.RequestException) as error:
-        answer = f"I could not complete that request: {error}"
+    answer, best_month_request = respond_to_question(question)
 
     st.session_state.messages.append({"role": "assistant", "content": answer})
     with st.chat_message("assistant"):

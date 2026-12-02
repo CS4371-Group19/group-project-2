@@ -4,10 +4,13 @@ import argparse
 import csv
 import json
 import os
+import subprocess
 import time
 from collections import Counter
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypedDict
 from unittest.mock import patch
 
 import requests
@@ -20,6 +23,8 @@ from task5.number_check import unsupported_numbers
 ROOT = Path(__file__).resolve().parents[1]
 REQUESTS_PATH = ROOT / "task7/requests.json"
 OUTPUT_DIR = ROOT / "task7/output"
+# Two Groq calls can each use a retry, pacing and HTTP timeouts.
+APP_TEST_TIMEOUT_SECONDS = 450
 FOLLOW_UP_PROMPTS = {
     "month": ("Which month should I use",),
     "check_in": ("What is your hotel check-in date",),
@@ -40,9 +45,18 @@ FACT_KEYS = {
     "best_months": ("best_months",),
     "attractions": ("attractions", "task8_attractions"),
     "neighbourhoods": (
-        "neighbourhoods", "recommended_neighbourhoods", "task8_neighbourhoods",
+        "neighbourhoods",
+        "recommended_neighbourhoods",
+        "task8_neighbourhoods",
     ),
 }
+
+
+class ObservedRequest(TypedDict):
+    fields: dict[str, object] | None
+    facts: dict[str, object] | None
+    raw_reply: str | None
+    api_calls: int
 
 
 def matched_fields(expected: dict, actual: dict | None) -> dict[str, bool]:
@@ -94,10 +108,16 @@ def reply_action(reply: str, generated: bool) -> tuple[str, str]:
     if reply.startswith("I could not complete that request") or not reply:
         return "error", ""
     lower = reply.casefold()
-    if any(phrase in lower for phrase in (
-        "supports chicago only", "only supports chicago",
-        "outside the scope", "only help with trip planning", "chicago trips only",
-    )):
+    if any(
+        phrase in lower
+        for phrase in (
+            "supports chicago only",
+            "only supports chicago",
+            "outside the scope",
+            "only help with trip planning",
+            "chicago trips only",
+        )
+    ):
         return "decline", ""
     for field, prefixes in FOLLOW_UP_PROMPTS.items():
         if reply.startswith(prefixes):
@@ -111,35 +131,48 @@ def reply_action(reply: str, generated: bool) -> tuple[str, str]:
 
 def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -> dict:
     """Run a fresh chat, observing the parser, facts, raw reply, and HTTP attempts."""
-    seen = {"fields": None, "facts": None, "raw_reply": None, "api_calls": 0}
+    seen: ObservedRequest = {
+        "fields": None,
+        "facts": None,
+        "raw_reply": None,
+        "api_calls": 0,
+    }
     original_extract = assistant.extract_fields
     original_answer = assistant.grounded_answer
     original_send = requests.Session.send
 
-    def observe_extraction(question, today, history):
+    def observe_extraction(
+        question: str, today: str, history: list[dict[str, str]]
+    ) -> dict[str, object]:
         fields = original_extract(question, today, history)
         seen["fields"] = fields
         return fields
 
-    def observe_answer(question, facts):
+    def observe_answer(question: str, facts: dict[str, object]) -> str:
         seen["facts"] = facts
         reply = original_answer(question, facts)
         seen["raw_reply"] = reply
         return reply
 
-    def fixture_response(messages, json_mode=False):
+    def fixture_response(
+        messages: list[dict[str, str]], json_mode: bool = False
+    ) -> str:
         if json_mode:
             fields = dict(case["expected_fields"])
             if fields["preferences"]:
-                fields["preferences"] = [choice.split("|", 1)[0] for choice in fields["preferences"]]
+                fields["preferences"] = [
+                    choice.split("|", 1)[0] for choice in fields["preferences"]
+                ]
             return json.dumps(fields, ensure_ascii=False)
+
         if invalid_number_fixture:
             return "The average is 999999999."
+
         best = (seen["facts"] or {}).get("best_months")
-        if best:
-            return "The three highest-ranked months are " + ", ".join(
-                row["month_name"] for row in best
-            ) + "."
+        if isinstance(best, list) and best:
+            month_names = ", ".join(row["month_name"] for row in best)
+            return f"The three highest-ranked months are {month_names}."
+
         return "The app passed its loaded facts to the answer generator."
 
     def count_http(session, request, **kwargs):
@@ -150,6 +183,9 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
 
     error = ""
     reply = ""
+    diagnostics: dict[str, object] = {}
+    app_action = ""
+    app_follow_up_field = ""
     seconds = None
     with (
         patch.object(assistant, "extract_fields", observe_extraction),
@@ -158,11 +194,14 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
     ):
         mock_groq = (
             patch.object(assistant, "groq", fixture_response)
-            if mode == "fixture" else nullcontext()
+            if mode == "fixture"
+            else nullcontext()
         )
         with mock_groq:
             try:
-                app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=150).run()
+                app = AppTest.from_file(
+                    str(ROOT / "app.py"), default_timeout=APP_TEST_TIMEOUT_SECONDS
+                ).run()
                 if app.exception:
                     error = str(app.exception[0].message)
                 else:
@@ -172,20 +211,32 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
                         app.chat_input[0].set_value(case["request"]).run()
                     finally:
                         seconds = round(time.perf_counter() - start, 3)
+
                     messages = app.session_state["messages"]
                     if messages and messages[-1]["role"] == "assistant":
                         reply = messages[-1]["content"]
+
+                    diagnostics = app.session_state["answer_diagnostics"]
+                    app_action = app.session_state["response_action"]
+                    app_follow_up_field = app.session_state["follow_up_field"]
                     if app.exception:
                         error = str(app.exception[0].message)
             except (AttributeError, IndexError, KeyError, RuntimeError) as failure:
                 error = str(failure)
 
-    facts = seen["facts"] or {}
+    facts = seen["facts"] or diagnostics.get("facts") or {}
+    if not isinstance(facts, dict):
+        raise ValueError("Expected a dictionary of observed facts.")
+
     observed, asked_for = reply_action(reply, seen["raw_reply"] is not None)
+    if app_action:
+        observed, asked_for = app_action, app_follow_up_field
     if error:
         observed = "error"
     expected = case["expected_action"]
-    facts_ready = topic_available(case["topic"], facts) if expected == "answer" else None
+    facts_ready = (
+        topic_available(case["topic"], facts) if expected == "answer" else None
+    )
     action_match = observed == expected
     if expected == "follow_up":
         action_match = action_match and asked_for in case["expected_follow_up_fields"]
@@ -195,7 +246,11 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
     extras = None
     if mode == "live" and seen["raw_reply"] is not None:
         extras = unsupported_numbers(seen["raw_reply"], facts)
-    matched = matched_fields(case["expected_fields"], seen["fields"]) if mode == "live" else None
+    matched = (
+        matched_fields(case["expected_fields"], seen["fields"])
+        if mode == "live"
+        else None
+    )
 
     note = error
     if not note and expected == "answer" and not facts_ready:
@@ -217,7 +272,9 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
         "request": case["request"],
         "topic": case["topic"],
         "expected_fields_json": json.dumps(case["expected_fields"], ensure_ascii=False),
-        "observed_fields_json": json.dumps(seen["fields"], ensure_ascii=False) if mode == "live" else "",
+        "observed_fields_json": (
+            json.dumps(seen["fields"], ensure_ascii=False) if mode == "live" else ""
+        ),
         "field_matches_json": json.dumps(matched) if matched is not None else "",
         "fields_exact_match": all(matched.values()) if matched is not None else None,
         "expected_action": expected,
@@ -228,6 +285,9 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
         "topic_facts_ready": facts_ready,
         "number_check_passed": not extras if extras is not None else None,
         "unsupported_numbers": ", ".join(extras) if extras else "",
+        "raw_reply": seen["raw_reply"] or "",
+        "supplied_facts_json": json.dumps(facts, ensure_ascii=False, allow_nan=False),
+        "fallback_used": diagnostics.get("fallback_used", False),
         "response_seconds": seconds,
         "api_calls": seen["api_calls"],
         "reply": reply.replace(str(ROOT) + os.sep, ""),
@@ -240,12 +300,16 @@ def report(rows: list[dict], mode: str) -> str:
         measured = [row[key] for row in sample if row[key] is not None]
         return f"{sum(measured)} / {len(measured)}" if measured else "Not measured"
 
-    seconds = [row["response_seconds"] for row in rows if row["response_seconds"] is not None]
-    matched_fields_by_name = Counter()
+    seconds = [
+        row["response_seconds"] for row in rows if row["response_seconds"] is not None
+    ]
+    matched_fields_by_name: Counter[str] = Counter()
     for row in rows:
         if row["field_matches_json"]:
             matched_fields_by_name.update(
-                name for name, match in json.loads(row["field_matches_json"]).items() if match
+                name
+                for name, match in json.loads(row["field_matches_json"]).items()
+                if match
             )
 
     lines = [
@@ -257,39 +321,56 @@ def report(rows: list[dict], mode: str) -> str:
         "",
     ]
     if mode == "fixture":
-        lines.extend([
-            "**Offline fixture run.** The expected parser fields and response stubs were injected "
-            "in place of Groq. This run measures application routing and data availability. "
-            "It does not measure LLM extraction accuracy, grounding accuracy, or live latency.",
+        lines.extend(
+            [
+                "**Offline fixture run.** The expected parser fields and response stubs were injected "
+                "in place of Groq. This run measures application routing and data availability. "
+                "It does not measure LLM extraction accuracy, grounding accuracy, or live latency.",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "| Measure | Result |",
+            "|---|---:|",
+            f"| Requests | {len(rows)} |",
+            f"| Exact extraction match | {rate('fields_exact_match')} |",
+            f"| Number check passed for generated LLM replies | {rate('number_check_passed')} |",
+            f"| Source-data fallbacks used | {sum(bool(row['fallback_used']) for row in rows)} |",
+            f"| Expected follow-up | {rate('action_match', [r for r in rows if r['expected_action'] == 'follow_up'])} |",
+            f"| Expected refusal | {rate('action_match', [r for r in rows if r['expected_action'] == 'decline'])} |",
+            f"| Expected answer route with relevant facts | {rate('action_match', [r for r in rows if r['expected_action'] == 'answer'])} |",
+            f"| Mean local response time | {f'{sum(seconds) / len(seconds):.3f} s' if seconds else 'Not measured'} |",
+            f"| API calls | {sum(row['api_calls'] for row in rows)} across {len(rows)} requests |",
             "",
-        ])
-    lines.extend([
-        "| Measure | Result |",
-        "|---|---:|",
-        f"| Requests | {len(rows)} |",
-        f"| Exact extraction match | {rate('fields_exact_match')} |",
-        f"| Number check passed for generated LLM replies | {rate('number_check_passed')} |",
-        f"| Expected follow-up | {rate('action_match', [r for r in rows if r['expected_action'] == 'follow_up'])} |",
-        f"| Expected refusal | {rate('action_match', [r for r in rows if r['expected_action'] == 'decline'])} |",
-        f"| Expected answer route with relevant facts | {rate('action_match', [r for r in rows if r['expected_action'] == 'answer'])} |",
-        f"| Mean local response time | {f'{sum(seconds) / len(seconds):.3f} s' if seconds else 'Not measured'} |",
-        f"| API calls | {sum(row['api_calls'] for row in rows)} across {len(rows)} requests |",
-        "",
-    ])
+        ]
+    )
     if mode == "live":
-        lines.extend([
-            "Field-level match counts: " + ", ".join(
-                f"`{field}` {matched_fields_by_name[field]}/{len(rows)}"
-                for field in assistant.FIELDS
-            ) + ".",
-            "",
-        ])
-    failed_answers = [row for row in rows if row["expected_action"] == "answer" and not row["action_match"]]
+        lines.extend(
+            [
+                "Field-level match counts: "
+                + ", ".join(
+                    f"`{field}` {matched_fields_by_name[field]}/{len(rows)}"
+                    for field in assistant.FIELDS
+                )
+                + ".",
+                "",
+            ]
+        )
+    failed_answers = [
+        row
+        for row in rows
+        if row["expected_action"] == "answer" and not row["action_match"]
+    ]
     unnecessary_follow_ups = [
-        row["case_id"] for row in failed_answers if row["observed_action"] == "follow_up"
+        row["case_id"]
+        for row in failed_answers
+        if row["observed_action"] == "follow_up"
     ]
     missing_boundary = [
-        row["case_id"] for row in failed_answers if "chicago_boundaries.geojson" in row["note"]
+        row["case_id"]
+        for row in failed_answers
+        if "chicago_boundaries.geojson" in row["note"]
     ]
     if unnecessary_follow_ups or missing_boundary:
         lines.extend(["## Failure analysis", ""])
@@ -302,20 +383,35 @@ def report(rows: list[dict], mode: str) -> str:
             )
         if missing_boundary:
             lines.append(
-                "Hotel requests " + ", ".join(missing_boundary)
+                "Hotel requests "
+                + ", ".join(missing_boundary)
                 + " stopped when the checkout could not find the Chicago boundaries. "
                 "Restore the same boundary and price caches as the demo environment and rerun."
             )
         lines.append("")
     lines.extend(["## Failed or incomplete cases", ""])
     for row in rows:
-        if row["note"] or row["fields_exact_match"] is False or row["number_check_passed"] is False:
+        if (
+            row["note"]
+            or row["fields_exact_match"] is False
+            or row["number_check_passed"] is False
+        ):
             reasons = [
                 row["note"],
-                "Extracted fields differ from the reference." if row["fields_exact_match"] is False else "",
-                "Reply contained unsupported numbers." if row["number_check_passed"] is False else "",
+                (
+                    "Extracted fields differ from the reference."
+                    if row["fields_exact_match"] is False
+                    else ""
+                ),
+                (
+                    "Reply contained unsupported numbers."
+                    if row["number_check_passed"] is False
+                    else ""
+                ),
             ]
-            lines.append(f"- **{row['case_id']}** {' '.join(reason for reason in reasons if reason)}")
+            lines.append(
+                f"- **{row['case_id']}** {' '.join(reason for reason in reasons if reason)}"
+            )
     if lines[-1] == "":
         lines.append("None in this run.")
     return "\n".join(lines) + "\n"
@@ -324,11 +420,14 @@ def report(rows: list[dict], mode: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("live", "fixture"), default="live")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
     if args.mode == "live" and not os.getenv("GROQ_API_KEY"):
-        parser.error("Set GROQ_API_KEY in the local .env file for a real Task 7 evaluation.")
+        parser.error(
+            "Set GROQ_API_KEY in the local .env file for a real Task 7 evaluation."
+        )
     cases = json.loads(REQUESTS_PATH.read_text(encoding="utf-8"))
     if len(cases) < 20 or len({case["id"] for case in cases}) != len(cases):
         parser.error("Expected at least 20 uniquely identified evaluation requests.")
@@ -337,17 +436,47 @@ def main() -> None:
     for case in cases:
         row = evaluate_case(case, args.mode)
         rows.append(row)
-        print(f"{row['case_id']}: {row['observed_action']} ({row['api_calls']} API calls)", flush=True)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        print(
+            f"{row['case_id']}: {row['observed_action']} ({row['api_calls']} API calls)",
+            flush=True,
+        )
+    args.output_dir.mkdir(parents=True, exist_ok=True)
     suffix = "" if args.mode == "live" else "_offline"
-    csv_path = OUTPUT_DIR / f"t7{suffix}_evaluation.csv"
+    csv_path = args.output_dir / f"t7{suffix}_evaluation.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    report_path = OUTPUT_DIR / f"t7{suffix}_results.md"
+    report_path = args.output_dir / f"t7{suffix}_results.md"
     report_path.write_text(report(rows, args.mode), encoding="utf-8")
-    print(csv_path.relative_to(ROOT), report_path.relative_to(ROOT))
+    revision = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    working_changes = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    metadata = {
+        "started_from_commit": revision,
+        "working_tree_dirty": bool(working_changes),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "mode": args.mode,
+        "model": assistant.MODEL,
+        "minimum_request_interval_seconds": assistant.MIN_REQUEST_INTERVAL_SECONDS,
+        "max_429_retries": 1,
+        "max_retry_wait_seconds": assistant.MAX_RETRY_WAIT_SECONDS,
+        "cache_policy": "Reuse existing disk responses; API counts exclude cache hits.",
+    }
+    metadata_path = args.output_dir / f"t7{suffix}_metadata.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    print(csv_path, report_path, metadata_path)
 
 
 if __name__ == "__main__":

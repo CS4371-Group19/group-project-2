@@ -1,0 +1,11 @@
+{
+  "started_from_commit": "d27e45e434f94516121b91ee5f82871175f468f9",
+  "working_tree_dirty": true,
+  "completed_at": "2026-12-02T00:37:16.894776+00:00",
+  "mode": "live",
+  "model": "openai/gpt-oss-120b",
+  "minimum_request_interval_seconds": 15,
+  "max_429_retries": 1,
+  "max_retry_wait_seconds": 70,
+  "cache_policy": "Reuse existing disk responses; API counts exclude cache hits."
+}

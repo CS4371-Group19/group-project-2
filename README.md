@@ -416,6 +416,15 @@ Run the Streamlit app from the project root after installing `requirements.txt`:
 streamlit run app.py
 ```
 
+`app.py` renders the chat and map pages. The supporting Task 5 modules separate
+the remaining responsibilities:
+
+- `task5/chat.py`: request handling, follow-ups and conversation state.
+- `task5/project_data.py`: cached project tables and facts for recommendations.
+- `task5/responses.py`: answer validation and source-table fallbacks.
+- `task5/assistant.py`: Groq calls, field extraction and grounded generation.
+- `task5/routing.py` and `task5/number_check.py`: intent routing and numeric checks.
+
 Set `GROQ_API_KEY` in the local `.env` file. The app uses Groq's
 `openai/gpt-oss-120b` model to extract request fields and write a reply from the
 project results. It supports Chicago only. Missing trip details trigger a follow-up;
@@ -464,33 +473,66 @@ See [Task 6 report notes](task6/report_notes.md) for the formula and results.
 ## Task 7: System Evaluation
 
 `task7/requests.json` contains the ten adapted Appendix B requests and twelve
-additional cases. Review the reference JSON fields and expected actions before
-running the evaluator. Use the same project version, data files and provider
-caches as the demo laptop. The hotel cases for January 15–17, 2027 use the same
-dates and guest count as the existing Task 4 output. A committed hotel CSV alone
-does not populate the on-disk rate cache used by the chat. Follow Tasks 1 and 4
-to obtain the boundaries and populate matching price responses.
+additional cases, with reference JSON fields and expected actions. Review these
+labels before running the evaluator. Use the same project version, data files
+and provider caches as the demo laptop. Keep hotel check-in dates in the future
+and populate matching Task 4 price caches for each stay and guest count. A
+committed hotel CSV alone does not populate the on-disk rate cache used by the
+chat; missing matching prices are reported as unavailable.
 
-Put `GROQ_API_KEY` in the local `.env`, connect Task 8 to the app, and run:
+Set `GROQ_API_KEY` in the local `.env` and run from the repository root:
 
 ```bash
-python -m task7.evaluate
+python -m task7.evaluate --mode live
 ```
 
-The command enters each request in a fresh session of the actual Streamlit app.
-It records the extracted fields, observed action, number-check result, elapsed
-response time, and outbound HTTP calls. The number check only measures generated
-replies, and API call counts exclude disk-cache hits. Expected preferences are
-matched against the required text fragments, including listed alternatives.
+The evaluator enters each request in a fresh session of the actual Streamlit app;
+a separate Streamlit server is not required. Live mode uses Groq for extraction
+and answer generation, while hotel searches use cached Task 4 prices. Groq calls
+are spaced at least fifteen seconds apart, with at most one retry on HTTP 429.
+A numeric Retry-After value is respected up to seventy seconds; longer waits stop
+with the provider error. Successful responses are cached, so repeat runs may
+reuse them.
 
-Submit `task7/output/t7_evaluation.csv` from this run, and use
-`task7/output/t7_results.md` for the report's evaluation table and failure
-analysis. Add the final results to the team report after reviewing the cases.
+For each request, the evaluator records extracted fields, the app's action,
+number-check results, elapsed time and outbound API attempts. It also saves the
+supplied facts, original draft, final reply and whether a source-data fallback
+was used. Timing includes pacing and retries; API counts exclude disk-cache hits.
+Preferences are compared using required text fragments and listed alternatives,
+rather than exact array equality.
 
-`python -m task7.evaluate --mode fixture` runs without a Groq key and writes
-separately named offline evaluation files. Those files test app routing and data
-availability with mocked model responses. Use the live run for the submitted
-model scores.
+The number-check rate covers generated replies only. It compares numeric tokens
+against the supplied display values, excluding Markdown list markers. A rejected
+draft can still yield a successful answer through the source-table fallback, so
+fallback usage and answer-route success are reported separately. Numeric token
+agreement does not establish correct attribution or complete answer quality.
+
+Results are written to `task7/output/` by default:
+
+- `t7_evaluation.csv`: per-request measurements and diagnostic details.
+- `t7_results.md`: summary scores and failed or incomplete cases.
+- `t7_metadata.json`: commit, working-tree status, model, cache policy and retry settings.
+
+Rerunning overwrites these files. To keep a separate run, provide `--output-dir`:
+
+```bash
+python -m task7.evaluate --mode live --output-dir task7/output/revised
+```
+
+Submit the final live evaluation CSV and use the same run's results table in the
+team report. Review the failed cases and include a short explanation of their
+causes and limitations.
+
+For an offline check without Groq calls or a Groq key:
+
+```bash
+python -m task7.evaluate --mode fixture
+```
+
+Fixture mode injects the expected parser fields and stub replies to test routing
+and local data availability. It writes separately named `t7_offline_*` files in
+the output directory. These results do not measure LLM extraction accuracy,
+grounding accuracy or live latency; use the live run for submitted model scores.
 
 ## Task 8: Places to Visit and Best Neighbourhoods
 
@@ -518,3 +560,4 @@ From the repository root (after Task 1 boundaries and monthly data and Task 4 ho
 python task8/overpass_data.py
 PYTHONPATH=".:task4" python task8/best_places.py --months <month1> <month2> --budget 200
 example: ".:task4" python task8/best_places.py --months january july --budget 200
+```
