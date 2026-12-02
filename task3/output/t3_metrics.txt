@@ -1,0 +1,77 @@
+TASK 3: CHICAGO LLM ESTIMATES VERSUS REPORTED INCIDENTS
+Source: task1/data/neighbourhood_month.parquet; January 2022-December 2024.
+Names: official Chicago community boundaries, dataset igwz-8jzy.
+Actual average = total incidents / 36, including missing zero months.
+Spearman uses average ranks for ties; constant/insufficient ranks give null.
+Top 5: descending rating, then estimate, then alphabetical name.
+Real top 5: descending actual average, then alphabetical name.
+Median error = median(abs(estimate - actual) / actual * 100).
+Percentage error excludes zero actual averages; no undefined value is set to zero.
+Correlation/error use matched names only; coverage is reported separately.
+
+{
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "condition": "without_data",
+  "label": "LLM estimates; not established incident figures",
+  "metrics": {
+    "matched_neighbourhoods": 77,
+    "spearman_rating_vs_actual": 0.21733002940256482,
+    "top_5_overlap": 1,
+    "median_absolute_percentage_error": 94.47698744769875,
+    "zero_actual_excluded_from_percentage_error": 0,
+    "skipped_neighbourhoods": [],
+    "invented_neighbourhoods": []
+  },
+  "status": "validated"
+}
+{
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "condition": "with_data",
+  "label": "LLM estimates; not established incident figures",
+  "metrics": {
+    "matched_neighbourhoods": 77,
+    "spearman_rating_vs_actual": 0.9190084200677511,
+    "top_5_overlap": 5,
+    "median_absolute_percentage_error": 0.11192423590184321,
+    "zero_actual_excluded_from_percentage_error": 0,
+    "skipped_neighbourhoods": [],
+    "invented_neighbourhoods": []
+  },
+  "status": "validated"
+}
+{
+  "provider": "gemini",
+  "model": "gemini-3.8-flash",
+  "condition": "without_data",
+  "label": "LLM estimates; not established incident figures",
+  "metrics": {
+    "matched_neighbourhoods": 77,
+    "spearman_rating_vs_actual": 0.9434790227699451,
+    "top_5_overlap": 4,
+    "median_absolute_percentage_error": 20.088954781319497,
+    "zero_actual_excluded_from_percentage_error": 0,
+    "skipped_neighbourhoods": [],
+    "invented_neighbourhoods": []
+  },
+  "status": "validated"
+}
+{
+  "provider": "gemini",
+  "model": "gemini-3.8-flash",
+  "condition": "with_data",
+  "label": "LLM estimates; not established incident figures",
+  "metrics": {
+    "matched_neighbourhoods": 77,
+    "spearman_rating_vs_actual": 0.9798162889235715,
+    "top_5_overlap": 5,
+    "median_absolute_percentage_error": 0.0009089876150467935,
+    "zero_actual_excluded_from_percentage_error": 0,
+    "skipped_neighbourhoods": [],
+    "invented_neighbourhoods": []
+  },
+  "status": "validated"
+}
+
+All four responses validated. Use the metrics above for the report conclusion. Even agreement in this experiment does not establish reliable LLM memory; the final system should use the processed data as its source of figures.
