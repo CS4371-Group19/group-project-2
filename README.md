@@ -437,6 +437,7 @@ the remaining responsibilities:
 - `task5/hotel_page.py`: live/cache controls and hotel selection for nearby results.
 - `task5/project_data.py`: cached project tables and facts for recommendations.
 - `task5/responses.py`: answer validation and source-table fallbacks.
+- `task5/sources.py`: source captions and hotel retrieval times and ages.
 - `task5/assistant.py`: Groq calls, field extraction and grounded generation.
 - `task5/routing.py` and `task5/number_check.py`: intent routing and numeric checks.
 
@@ -444,13 +445,19 @@ Set `GROQ_API_KEY` in the local `.env` file. The app uses Groq's
 `openai/gpt-oss-120b` model to extract request fields and write a reply from the
 project results. It supports Chicago only. Missing trip details trigger a follow-up;
 the New conversation button clears both the transcript and collected fields.
+The chat retains the last active request for follow-ups such as "What about
+July?" and collects the relevant result tables for combined requests about
+reported incidents, hotels, nearby alternatives and places to visit.
 
 The Map tab lets the user choose a month and nightly budget. It shows cached Task 4
 hotel coordinates and Task 8 attraction coordinates in different colors, followed
 by the Task 8 top five neighbourhoods and the top ten attractions. It also shows
-Task 2's top five by average reported incidents and hotels within budget. Hotel
-prices include their provider source, retrieval time, and cache age. OpenStreetMap
-is credited for map tiles.
+Task 2's top five by average reported incidents and hotels within budget.
+Neighbourhood rankings are recalculated for the selected month and budget using
+the saved hotel snapshot. Hotel source tables show retrieval times and current
+ages; saved prices are labelled as cached snapshots. OpenStreetMap is credited
+for map tiles. Chat answers retain their price provenance across reruns, including
+when the generated text omits these details.
 
 The Hotels tab has a live/cache price-source control and a search-size setting,
 which also apply to hotel requests in chat. Cached mode is the default. Live mode
@@ -465,17 +472,32 @@ any returned hotel to list every other retrieved hotel within 2 km, cheapest
 first. This selection also supplies the origin for nearby requests in chat.
 Prices retain their source, retrieval time, warnings and recalculated age.
 
-Task 1 monthly summaries and Task 8 CSVs are cached in Streamlit for the session.
-The Task 8 cache refreshes when an output file changes. Hotel queries ask for
+Task 1 monthly summaries and hotel snapshots are cached in Streamlit. Attraction
+rankings for all twelve months are computed with the existing Task 8 functions
+from cached OpenStreetMap data, hotel prices and Task 1 incidents. These rankings
+are cached and refresh when the source files change. Hotel queries ask for
 check-in, nights, guests, and budget; neighbourhood, attraction, and best-month
 questions do not ask for hotel booking details. API keys are read server-side
 from `.env` and are not shown in the interface.
 
+For grounded answers, Groq returns JSON selecting the result sections and columns.
+The app validates those references and renders each value beside its original
+hotel, attraction, neighbourhood or month. The model cannot supply replacement
+prices or counts. The numeric check also accepts Unicode thousands separators.
+If the summary is invalid, too large, rate-limited or unavailable, the app shows
+the source tables. If request extraction is unavailable, it retains conversation
+state and asks the user to retry; the cached Hotels and Map tabs remain usable.
+
+`task5/t5_transcripts.md` contains five recorded conversations from the local app,
+including missing-city and missing-month follow-ups and an unsupported city.
+
 The chat reads the Task 6 top three for best-month questions. These questions do
 not require hotel booking details. Groq responses are cached with retrieval times,
 and a numeric claim is displayed only when its number occurs in the supplied
-facts. If a best-month draft fails the check, the app shows the ranked data
-directly.
+facts. Tables are sent to Groq as CSV to reduce request size. If a draft fails
+the check or Groq rejects an oversized summary request, the app shows the source
+tables directly. Prior assistant answers are limited in extraction context so
+large result tables do not accumulate in later requests.
 
 The initial app version was checked by starting the local Streamlit server at
 `http://localhost:8502`; its map uses valid hex marker colors (blue for hotels,

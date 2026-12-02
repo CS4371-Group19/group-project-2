@@ -1,6 +1,8 @@
 """Small Groq helpers for the Task 5 chat page."""
 
+import csv
 import hashlib
+import io
 import json
 import math
 import os
@@ -17,6 +19,9 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = "openai/gpt-oss-120b"
 MIN_REQUEST_INTERVAL_SECONDS = 15
 MAX_RETRY_WAIT_SECONDS = 70
+MAX_ASSISTANT_HISTORY_CHARACTERS = 500
+SUMMARY_MAX_TOKENS = 1200
+SUMMARY_MAX_INPUT_CHARACTERS = 24000
 CACHE_DIR = ROOT / "task5/cache"
 _request_lock = Lock()
 FIELDS: dict[str, object] = {
@@ -107,8 +112,16 @@ def groq(
 def extract_fields(
     message: str, today: str, history: list[dict[str, str]]
 ) -> dict[str, object]:
+    # Source tables in prior answers do not help extract the user's trip details.
+    recent_history: list[dict[str, str]] = []
+    for previous_message in history[-8:]:
+        content = previous_message["content"]
+        if previous_message["role"] == "assistant":
+            content = content[:MAX_ASSISTANT_HISTORY_CHARACTERS]
+        recent_history.append({"role": previous_message["role"], "content": content})
+
     prompt = (
-        f"Current date: {today}\nConversation so far: {json.dumps(history[-8:])}\n"
+        f"Current date: {today}\nConversation so far: {json.dumps(recent_history)}\n"
         f"Latest user request: {message}\n"
         f"Extract these fields into JSON: {json.dumps(FIELDS)}. "
         "Dates use YYYY-MM-DD. Use month number 1-12. Guests means adults "
@@ -122,7 +135,11 @@ def extract_fields(
         "phrases even when they describe the requested operation. Do not duplicate "
         "dates, city, nights, guests or budget in preferences. Generic requests for "
         "best months or best places alone are not preferences. Use null when none "
-        "of these explicit criteria are stated. Do not infer unstated preferences."
+        "of these explicit criteria are stated. Do not infer unstated preferences. "
+        "Extract an explicitly named city even for unsupported topics. Preserve "
+        "explicit requests for attractions as a preference. When the user changes "
+        "the check-in date, update month to that date's month rather than retaining "
+        "the previous trip month."
     )
     text = groq(
         [
@@ -179,26 +196,168 @@ def display_facts(value: object) -> object:
     return value
 
 
+def facts_text(facts: dict[str, object]) -> str:
+    """Send tables as CSV to avoid repeating column names for every row."""
+    sections: list[str] = []
+    for name, value in facts.items():
+        sections.append(f"{name}:")
+        if (
+            isinstance(value, list)
+            and value
+            and all(isinstance(row, dict) for row in value)
+        ):
+            columns = list(dict.fromkeys(key for row in value for key in row))
+            table = io.StringIO()
+            writer = csv.DictWriter(table, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(value)
+            sections.append(table.getvalue())
+        else:
+            sections.append(json.dumps(value, ensure_ascii=False))
+
+    return "\n".join(sections)
+
+
+IDENTITY_FIELDS = ("hotel", "name", "neighbourhood", "month_name")
+RESULT_TABLES = {
+    "best_months",
+    "month_outlook_top_five",
+    "month_outlook_bottom_five",
+    "seasonal_outlook",
+    "task8_attractions",
+    "task8_neighbourhoods",
+    "affordable_hotels",
+    "cheapest_within_budget",
+    "cheapest_outside_top_five",
+    "nearby_hotels",
+}
+FIELD_LABELS = {
+    "average_incidents": "Average reported incidents",
+    "month_avg_incidents": "Average reported incidents",
+    "persons": "Average reported incidents against persons",
+    "property": "Average reported incidents against property",
+    "nightly_price": "Nightly price (USD)",
+    "stay_total": "Stay total (USD)",
+    "median_nightly_price": "Median nightly price across priced hotels (USD)",
+    "cheapest_1km_price": "Cheapest nearby nightly price (USD)",
+    "avg_temperature_f": "Average temperature (°F)",
+    "distance_from_70_f": "Distance from comfortable 70°F",
+    "avg_reported_incidents": "Average reported incidents",
+    "month": "Month number",
+    "score": "Score",
+    "rank": "Rank",
+}
+
+
+def evidence_tables(facts: dict[str, object]) -> dict[str, list[dict[str, object]]]:
+    tables: dict[str, list[dict[str, object]]] = {}
+    for name, value in facts.items():
+        if name in RESULT_TABLES and isinstance(value, list) and value:
+            if not all(isinstance(row, dict) for row in value):
+                raise ValueError("Expected source records for the answer.")
+            # Volatile ages are displayed separately; they must not invalidate
+            # an otherwise identical cached LLM request on every interaction.
+            tables[name] = [
+                {key: item for key, item in row.items() if key != "price_age_hours"}
+                for row in value
+            ]
+    return tables
+
+
+def render_evidence(
+    selection: object, tables: dict[str, list[dict[str, object]]]
+) -> str:
+    """Reject invalid references and render values from their original rows."""
+    if not isinstance(selection, dict) or set(selection) != {"sections"}:
+        raise ValueError("The summary did not return evidence sections.")
+    sections = selection["sections"]
+    if not isinstance(sections, list) or not sections:
+        raise ValueError("The summary did not select any evidence.")
+
+    rendered: list[str] = []
+    covered: set[str] = set()
+    for section in sections:
+        if not isinstance(section, dict) or set(section) != {"table", "fields"}:
+            raise ValueError("Invalid evidence section.")
+        table = section["table"]
+        fields = section["fields"]
+        if not isinstance(table, str) or table not in tables or table in covered:
+            raise ValueError("Unknown or repeated source table.")
+        if (
+            not isinstance(fields, list)
+            or not fields
+            or any(not isinstance(field, str) for field in fields)
+            or len(set(fields)) != len(fields)
+        ):
+            raise ValueError("Invalid source fields.")
+        rows = tables[table]
+        if any(any(field not in row for field in fields) for row in rows):
+            raise ValueError("The summary referenced an unknown source field.")
+
+        covered.add(table)
+        rendered.extend([f"**{table.replace('_', ' ').capitalize()}**", ""])
+        for row in rows:
+            identity = next((key for key in IDENTITY_FIELDS if row.get(key)), None)
+            values: list[str] = []
+            for field in fields:
+                if field == identity:
+                    continue
+                value = row[field]
+                if value is None:
+                    text = "Unavailable"
+                elif isinstance(value, (dict, list)):
+                    text = json.dumps(value, ensure_ascii=False)
+                else:
+                    text = str(value)
+                label = FIELD_LABELS.get(field, field.replace("_", " ").capitalize())
+                values.append(f"{label}: {text}")
+            if not values:
+                raise ValueError("Select measurements as well as the row's name.")
+            name = str(row[identity]) if identity else "Source result"
+            rendered.append(f"- **{name}** — " + "; ".join(values))
+        rendered.append("")
+
+    if covered != set(tables):
+        raise ValueError("The summary omitted a requested result table.")
+    return "\n".join(rendered).strip()
+
+
 def grounded_answer(question: str, facts: dict[str, object]) -> str:
-    return groq(
+    """Let the model organize the answer; copy measurements from source rows."""
+    tables = evidence_tables(facts)
+    # Only result tables are selectable. Request details, scoring notes and
+    # price-provenance context must never be mistaken for source tables.
+    if not tables:
+        raise ValueError("No source result tables are available for the summary.")
+    source_text = facts_text(tables)
+    # Avoid sending an oversized request only to receive a provider rejection.
+    if len(source_text) > SUMMARY_MAX_INPUT_CHARACTERS:
+        raise ValueError("The source results are too large for a short summary.")
+    reply = groq(
         [
             {
                 "role": "system",
                 "content": (
-                    "Answer using only the supplied results and user preferences. "
-                    "Report incidents as reported incidents, never as safety. "
-                    "Do not invent facts or numbers. Copy numeric values exactly as "
-                    "supplied: do not round, calculate, or convert units. Use bullets, "
-                    "not numbered lists. User request values are constraints, not "
-                    "observed measurements. Never transfer a value between rows. "
-                    "When results are empty, say no matching data is available; "
-                    "do not fill gaps from memory. Preserve price retrieval dates "
-                    "and cache warnings. Do not claim to make reservations."
+                    "Compose a traveler-friendly answer from the supplied source tables. "
+                    'Return JSON only: {"sections": [{"table": "table_name", '
+                    '"fields": ["column_name"]}]}. For best_months, select exactly '
+                    '["month_name", "avg_temperature_f", "avg_reported_incidents", '
+                    '"score"]. For other tables, choose useful existing fields, '
+                    "including measurements. Select the order of sections and columns. "
+                    "Include every supplied table exactly once. Do not return prose or "
+                    "invent values. The application will render every row in each section "
+                    "with its original name and exact selected values. Prefer prices and "
+                    "booking sites for hotel questions, incident averages and category "
+                    "splits for outlooks, and scores and context for rankings. Reported "
+                    "incidents do not measure visitor safety."
                 ),
             },
             {
                 "role": "user",
-                "content": f"Question: {question}\nResults: {json.dumps(facts)}",
+                "content": f"Question: {question}\nResults:\n{source_text}",
             },
-        ]
+        ],
+        json_mode=True,
+        max_tokens=SUMMARY_MAX_TOKENS,
     )
+    return render_evidence(json.loads(reply), tables)

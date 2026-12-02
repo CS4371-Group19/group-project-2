@@ -26,6 +26,7 @@ OUTPUT_DIR = ROOT / "task7/output"
 # Two Groq calls can each use a retry, pacing and HTTP timeouts.
 APP_TEST_TIMEOUT_SECONDS = 450
 FOLLOW_UP_PROMPTS = {
+    "city": ("Which city are you visiting",),
     "month": ("Which month should I use",),
     "check_in": ("What is your hotel check-in date",),
     "nights": ("How many nights",),
@@ -155,9 +156,12 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
         return reply
 
     def fixture_response(
-        messages: list[dict[str, str]], json_mode: bool = False
+        messages: list[dict[str, str]],
+        json_mode: bool = False,
+        *,
+        max_tokens: int | None = None,
     ) -> str:
-        if json_mode:
+        if json_mode and messages[0]["content"].startswith("Extract request fields"):
             fields = dict(case["expected_fields"])
             if fields["preferences"]:
                 fields["preferences"] = [
@@ -167,6 +171,19 @@ def evaluate_case(case: dict, mode: str, invalid_number_fixture: bool = False) -
 
         if invalid_number_fixture:
             return "The average is 999999999."
+
+        if json_mode:
+            from task5.assistant import evidence_tables
+
+            tables = evidence_tables(seen["facts"] or {})
+            return json.dumps(
+                {
+                    "sections": [
+                        {"table": name, "fields": list(rows[0])}
+                        for name, rows in tables.items()
+                    ]
+                }
+            )
 
         best = (seen["facts"] or {}).get("best_months")
         if isinstance(best, list) and best:

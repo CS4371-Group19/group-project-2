@@ -4,17 +4,19 @@ import pandas as pd
 import streamlit as st
 
 from task5.chat import respond_to_question
-from task5.hotel_page import hotel_page
+from task5.hotel_page import current_price_ages, hotel_page
 from task5.project_data import (
     BEST_MONTH_PATH,
     BEST_MONTH_SOURCES,
-    HOTEL_PATH,
     MONTHS,
+    hotel_price_provenance,
     load_attractions,
     load_best_months,
-    load_task8_neighbourhoods,
+    load_saved_hotels,
     monthly_outlook,
+    neighbourhood_rankings,
 )
+from task5.sources import render_sources
 
 st.set_page_config(page_title="SafeStay Chicago", layout="wide")
 st.title("SafeStay Chicago")
@@ -58,13 +60,24 @@ def chat_page() -> None:
     if st.button("New conversation"):
         st.session_state.messages = []
         st.session_state.request_fields = {}
-        st.session_state.pop("pending_topic", None)
-        st.session_state.pop("pending_question", None)
+        st.session_state.pop("active_topics", None)
+        st.session_state.pop("active_question", None)
+        for key in (
+            "answer_diagnostics",
+            "response_action",
+            "follow_up_field",
+            "nearby_hotel_key",
+        ):
+            st.session_state.pop(key, None)
         st.rerun()
 
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
+            if message["role"] == "assistant":
+                render_sources(
+                    message.get("best_months", False), message.get("prices", [])
+                )
 
     question = st.chat_input(
         "Ask about hotels, neighbourhood outlooks, or places to visit"
@@ -78,15 +91,21 @@ def chat_page() -> None:
 
     answer, best_month_request = respond_to_question(question)
 
-    st.session_state.messages.append({"role": "assistant", "content": answer})
+    diagnostics = st.session_state.get("answer_diagnostics", {})
+    facts = diagnostics.get("facts", {})
+    prices = facts.get("price_provenance", [])
+    st.session_state.messages.append(
+        {
+            "role": "assistant",
+            "content": answer,
+            "best_months": best_month_request,
+            "prices": prices,
+            "fallback_reason": diagnostics.get("fallback_reason", ""),
+        }
+    )
     with st.chat_message("assistant"):
         st.markdown(answer)
-        if best_month_request:
-            st.caption(BEST_MONTH_SOURCES)
-        else:
-            st.caption(
-                "Sources: Task 1 monthly summary; Task 4 hotel prices (with retrieval time/cache age); Task 8 attractions when available."
-            )
+        render_sources(best_month_request, prices)
 
 
 def map_page() -> None:
@@ -96,13 +115,13 @@ def map_page() -> None:
     month = MONTHS.index(month_label) + 1
     budget = st.number_input("Nightly hotel budget (USD)", min_value=1.0, value=200.0)
 
-    hotel_data = pd.DataFrame()
-    if HOTEL_PATH.exists():
-        hotel_data = pd.read_csv(HOTEL_PATH)
+    saved_hotels = current_price_ages(load_saved_hotels())
+    hotel_data = saved_hotels
+    if not hotel_data.empty:
         hotel_data = hotel_data.loc[hotel_data.nightly_price <= budget]
 
     attractions = load_attractions(month)
-    neighbourhoods = load_task8_neighbourhoods(month)
+    neighbourhoods = neighbourhood_rankings(month, budget)
 
     # Use valid hex colours so hotel and attraction markers differ.
     points: list[dict[str, object]] = []
@@ -152,8 +171,9 @@ def map_page() -> None:
         st.dataframe(neighbourhoods.head(5), hide_index=True)
     else:
         st.info("Task 8 neighbourhood results are not available for this month.")
+    render_sources(False, hotel_price_provenance(saved_hotels))
     st.caption(
-        "Incident source: Task 1. Hotel prices: Task 4 cache. Map tiles: OpenStreetMap contributors. Blue markers are hotels; orange markers are attractions."
+        "Map tiles: OpenStreetMap contributors. Blue markers are hotels; orange markers are attractions."
     )
 
 

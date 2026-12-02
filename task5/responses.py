@@ -2,6 +2,7 @@
 
 import json
 
+import requests
 import streamlit as st
 
 from task5 import assistant
@@ -31,26 +32,58 @@ def checked_answer(question: str, facts: dict[str, object]) -> str:
         return (
             "No matching project data is available for this request. "
             "For hotels, matching cached prices must exist for your check-in, "
-            "stay length and guests, with an offer within your budget."
+            "stay length and guests, with an offer within your budget. "
+            "For a new stay, select Live prices on the Hotels tab and search again."
         )
 
-    reply = assistant.grounded_answer(question, prepared)
+    generation_error = ""
+    reply = ""
+    try:
+        with st.spinner("Preparing your answer..."):
+            reply = assistant.grounded_answer(question, prepared)
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else "unknown"
+        if status == 429:
+            generation_error = "Groq rate limit (HTTP 429)."
+        elif status == 413:
+            generation_error = "Groq rejected the summary size (HTTP 413)."
+        else:
+            generation_error = f"Groq request failed (HTTP {status})."
+    except requests.RequestException as error:
+        generation_error = f"Groq network error: {type(error).__name__}."
+    except json.JSONDecodeError:
+        generation_error = "Groq returned invalid JSON for the evidence selection."
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        generation_error = f"Evidence selection validation failed: {error}."
+
     rejected = unsupported_numbers(reply, prepared)
     st.session_state.answer_diagnostics = {
         "raw_reply": reply,
         "facts": prepared,
         "unsupported_numbers": rejected,
-        "fallback_used": bool(rejected),
+        "fallback_used": bool(rejected) or bool(generation_error),
+        "generation_error": generation_error,
+        "fallback_reason": generation_error
+        or (f"Unsupported numbers: {', '.join(rejected)}" if rejected else ""),
     }
     st.session_state.response_action = "answer"
 
-    if not rejected:
-        return reply
+    if not rejected and not generation_error:
+        notes = []
+        for key in ("hotel_warnings", "recommendation_context", "price_context"):
+            value = prepared.get(key)
+            if isinstance(value, list):
+                notes.extend(str(item) for item in value)
+            elif value:
+                notes.append(str(value))
+        return "\n\n".join([reply, *notes])
 
     # Render the exact supplied records, keeping row attribution and provenance.
     sections = [
         "The generated summary could not be verified. Here are the source results:"
     ]
+    if generation_error:
+        sections = [f"{generation_error} Here are the source results:"]
 
     def cell(item: object) -> str:
         if isinstance(item, (dict, list)):

@@ -18,14 +18,20 @@ def _fact_values(facts: object) -> Iterator[str]:
         yield str(facts)
 
 
+def normalize_numbers(text: str) -> str:
+    """Normalize Unicode thousands separators without joining separate numbers."""
+    return re.sub(r"(?<=\d)[\u00a0\u202f\u2009](?=\d{3}(?:\D|$))", "", text)
+
+
 def unsupported_numbers(reply: str, facts: dict[str, object]) -> list[str]:
     # Markdown list ordinals describe layout, not measurements. Do not remove
     # numbers elsewhere, including numeric claims at the beginning of a line.
+    reply = normalize_numbers(reply)
     reply = re.sub(r"(?m)^\s*\d+[.)][ \t]+(?=\S)", "", reply)
     allowed = {
         Decimal(token.replace(",", ""))
         for value in _fact_values(facts)
-        for token in NUMBER.findall(value)
+        for token in NUMBER.findall(normalize_numbers(value))
     }
     return [
         token
