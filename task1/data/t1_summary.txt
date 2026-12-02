@@ -4,19 +4,19 @@ TASK 1: INCIDENT DATA PIPELINE
 
 CLEANING COUNTS
 -------------------------------------------------------
-Starting records: 764,128
+Starting records: 764,131
 
 After removing duplicate reports
-Remaining records: 764,128
+Remaining records: 764,131
 Records removed: 0
 
 After removing missing or invalid dates
-Remaining records: 764,128
+Remaining records: 764,131
 Records removed: 0
 
 After removing missing neighbourhoods or invalid coordinates
 Remaining records: 753,590
-Records removed: 10,538
+Records removed: 10,541
 
 After keeping incidents inside Chicago
 Remaining records: 751,064

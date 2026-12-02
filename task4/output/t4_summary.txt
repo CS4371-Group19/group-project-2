@@ -1,6 +1,6 @@
 TASK 4: CHICAGO HOTEL SEARCH
 Search: 2027-01-15 to 2027-01-17; 2 adults, one room; nightly budget USD 200.00.
-Hotels searched: 50; hotels with prices: 49.
+Hotels searched: 50; hotels with prices: 47.
 Prices: Xotelo rates endpoint; USD per room per night as returned by the provider.
 Stay totals = nightly rate times nights; taxes/fees are not assumed included.
 Per-site tax values are preserved as supplied; null means not supplied.
@@ -9,7 +9,9 @@ Area context: Task 2 methodology using Task 1 reported incidents, 2022-2024.
 Reported incident counts are not a measure of visitor safety.
 Nearby results cover every other retrieved hotel within 2 km; unpriced hotels sort last.
 
-Cheapest within budget: Holiday Inn & Suites Chicago-downtown By IHG (g35805-d90969), NEAR WEST SIDE; USD 92.00/night via Vio.com; stay total USD 184.00; live, retrieved 2026-11-29T06:02:06.376688+00:00; cache age 0.02 hours.
-Cheapest outside Task 2 top five within budget: Sophy-Hyde Park (g35805-d13927661), HYDE PARK; USD 198.00/night via Official Site; stay total USD 396.00; live, retrieved 2026-11-29T06:03:09.168563+00:00; cache age 0.00 hours.
-Nearby alternatives for g35805-d90969: 21.
-Nearby alternatives for g35805-d12222140: 44.
+Cheapest within budget: Holiday Inn & Suites Chicago-downtown By IHG (g35805-d90969), NEAR WEST SIDE; USD 92.00/night via Vio.com; stay total USD 184.00; cached, retrieved 2026-11-29T06:02:06.376688+00:00; cache age 68.77 hours.
+Cheapest outside Task 2 top five within budget: Sophy-Hyde Park (g35805-d13927661), HYDE PARK; USD 198.00/night via Official Site; stay total USD 396.00; cached, retrieved 2026-11-29T06:03:09.168563+00:00; cache age 68.75 hours.
+Nearby alternatives for g35805-d90969: 23.
+Nearby alternatives for g35805-d12222140: 45.
+Warning for g35805-d114578: No matching cached response.
+Warning for g35805-d16669318: No matching cached response.
