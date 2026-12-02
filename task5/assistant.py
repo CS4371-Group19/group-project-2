@@ -30,8 +30,16 @@ FIELDS: dict[str, object] = {
 }
 
 
-def groq(messages: list[dict[str, str]], json_mode: bool = False) -> str:
+def groq(
+    messages: list[dict[str, str]],
+    json_mode: bool = False,
+    *,
+    max_tokens: int | None = None,
+) -> str:
     payload = {"model": MODEL, "messages": messages, "temperature": 0}
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
 

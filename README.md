@@ -320,10 +320,13 @@ and [Gemini content API](https://ai.google.dev/api/generate-content).
 
 ### Integration notes for later parts
 
-Task 2 currently writes January and July outlooks and has a numeric summary check.
-Its LLM call uses temperature 0.2 and has no disk response cache or retry throttle;
-the project ground rules call for temperature 0 and cached, throttled calls.
-Resolve those Task 2 points when integrating the assistant.
+Task 2 writes January and July outlooks and validates numeric claims in each
+summary. It uses the shared Groq helper in `task5/assistant.py` at temperature 0.
+Responses are cached with retrieval timestamps in `task5/cache/`; identical
+requests reuse the cache even without an API key. New calls are spaced at least
+15 seconds apart, with at most one HTTP 429 retry. Include this cache with the
+submission. If generation fails or a draft remains invalid after one correction,
+the summary is withheld and the ranked CSV remains available.
 
 The assignment also requires an AI-use appendix and the full chat transcript.
 Record AI-assisted changes to Task 3, along with the checks you personally

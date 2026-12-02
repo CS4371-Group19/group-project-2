@@ -15,11 +15,13 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
 from pyspark.sql import SparkSession, functions as F
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
+
 INPUT_PATH = ROOT / "task1" / "data" / "neighbourhood_month.parquet"
 OUTPUT_DIR = ROOT / "task2" / "output"
 YEARS = [2022, 2023, 2024]
@@ -28,11 +30,10 @@ MONTHS = {
     7: "july",
 }
 
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = "openai/gpt-oss-120b"
+OutlookRow = dict[str, str | int | float]
 
 
-def decimal_value(value):
+def decimal_value(value: str | int | float) -> Decimal | None:
     """Convert a numeric value to Decimal for safe comparison."""
     try:
         return Decimal(str(value).replace(",", "").replace("%", "").strip())
@@ -40,9 +41,9 @@ def decimal_value(value):
         return None
 
 
-def allowed_numbers(rows):
+def allowed_numbers(rows: list[OutlookRow]) -> set[Decimal]:
     """Numbers explicitly present in the 15 submitted rows."""
-    values = set()
+    values: set[Decimal] = set()
     numeric_columns = [
         "rank",
         "community_area",
@@ -60,7 +61,7 @@ def allowed_numbers(rows):
     return values
 
 
-def validate_summary(summary, rows):
+def validate_summary(summary: str, rows: list[OutlookRow]) -> tuple[bool, list[str]]:
     """
     Pass only if every numeric token in the LLM response appears as a value
     in the submitted 15 rows. This is intentionally strict.
@@ -68,7 +69,7 @@ def validate_summary(summary, rows):
     permitted = allowed_numbers(rows)
     tokens = re.findall(r"(?<![A-Za-z])\d[\d,]*(?:\.\d+)?%?", summary)
 
-    unexpected = []
+    unexpected: list[str] = []
     for token in tokens:
         number = decimal_value(token)
         if number is not None and number.normalize() not in permitted:
@@ -77,8 +78,12 @@ def validate_summary(summary, rows):
     return len(unexpected) == 0, unexpected
 
 
-def make_llm_summary(rows, month_name, api_key):
+def make_llm_summary(
+    rows: list[OutlookRow], month_name: str
+) -> tuple[str | None, bool, list[str]]:
     """Send exactly the 15 selected rows to Groq and validate its response."""
+    from task5.assistant import groq
+
     columns = [
         "list_type",
         "rank",
@@ -126,45 +131,25 @@ def make_llm_summary(rows, month_name, api_key):
                 "entirely."
             )
 
-        response = requests.post(
-            GROQ_URL,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": GROQ_MODEL,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are a careful data-grounded city travel "
-                            "writer. Never invent statistics."
-                        ),
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.2,
-                "max_tokens": 1200,
-            },
-            timeout=60,
+        content = groq(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a careful data-grounded city travel "
+                        "writer. Never invent statistics."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=1200,
         )
-        response.raise_for_status()
-        result = response.json()
-        choice = result["choices"][0]
-        message = choice.get("message", {})
-        content = message.get("content")
-        summary = content.strip() if isinstance(content, str) else ""
+        summary = content.strip()
 
         # An empty response has no numbers to reject, but it is not a usable
         # summary. Do not let an empty string pass numeric validation.
         if not summary:
-            finish_reason = choice.get("finish_reason", "unknown")
-            print(
-                f"Groq returned an empty summary on attempt {attempt + 1}. "
-                f"finish_reason={finish_reason}; "
-                f"message_fields={list(message.keys())}"
-            )
+            print(f"Groq returned an empty summary on attempt {attempt + 1}.")
             unexpected = ["<empty summary>"]
             continue
 
@@ -180,7 +165,13 @@ def make_llm_summary(rows, month_name, api_key):
     return None, False, unexpected
 
 
-def write_month_outputs(month_number, month_name, rows, summary, passed):
+def write_month_outputs(
+    month_number: int,
+    month_name: str,
+    rows: list[OutlookRow],
+    summary: str | None,
+    passed: bool,
+) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     csv_path = OUTPUT_DIR / f"t2_outlook_{month_name}.csv"
@@ -234,24 +225,17 @@ def write_month_outputs(month_number, month_name, rows, summary, passed):
     print(f"Created: {md_path}")
 
 
-def main():
+def main() -> None:
     # Ensure Spark worker processes use this project virtual environment on Windows.
     os.environ["PYSPARK_PYTHON"] = sys.executable
     os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
-
-    load_dotenv(ROOT / ".env")
-    api_key = os.getenv("GROQ_API_KEY")
 
     if not INPUT_PATH.exists():
         raise FileNotFoundError(f"Task 1 Parquet not found: {INPUT_PATH}")
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    spark = (
-        SparkSession.builder
-        .appName("Group19Task2MonthlyOutlook")
-        .getOrCreate()
-    )
+    spark = SparkSession.builder.appName("Group19Task2MonthlyOutlook").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
 
     try:
@@ -268,51 +252,40 @@ def main():
         )
         complete_grid = areas.crossJoin(calendar)
 
-        monthly = (
-            source.groupBy("community_area", "year", "month")
-            .agg(
-                F.sum("total_incidents").alias("total_incidents"),
-                F.sum("persons_incidents").alias("persons_incidents"),
-                F.sum("property_incidents").alias("property_incidents"),
-            )
+        monthly = source.groupBy("community_area", "year", "month").agg(
+            F.sum("total_incidents").alias("total_incidents"),
+            F.sum("persons_incidents").alias("persons_incidents"),
+            F.sum("property_incidents").alias("property_incidents"),
         )
 
-        complete = (
-            complete_grid.join(
-                monthly,
-                ["community_area", "year", "month"],
-                "left",
-            )
-            .fillna(
-                0,
-                subset=[
-                    "total_incidents",
-                    "persons_incidents",
-                    "property_incidents",
-                ],
-            )
+        complete = complete_grid.join(
+            monthly,
+            ["community_area", "year", "month"],
+            "left",
+        ).fillna(
+            0,
+            subset=[
+                "total_incidents",
+                "persons_incidents",
+                "property_incidents",
+            ],
         )
 
         # Per-neighbourhood average for each calendar month across 2022-2024.
-        month_averages = (
-            complete.groupBy("community_area", "month")
-            .agg(
-                F.avg("total_incidents").alias("avg_incidents"),
-                F.avg("persons_incidents").alias("avg_persons"),
-                F.avg("property_incidents").alias("avg_property"),
-            )
+        month_averages = complete.groupBy("community_area", "month").agg(
+            F.avg("total_incidents").alias("avg_incidents"),
+            F.avg("persons_incidents").alias("avg_persons"),
+            F.avg("property_incidents").alias("avg_property"),
         )
 
         # Average monthly incident count over all 36 months.
-        all_month_averages = (
-            complete.groupBy("community_area")
-            .agg(F.avg("total_incidents").alias("avg_all_months"))
+        all_month_averages = complete.groupBy("community_area").agg(
+            F.avg("total_incidents").alias("avg_all_months")
         )
 
         for month_number, month_name in MONTHS.items():
-            selected = (
-                month_averages.filter(F.col("month") == month_number)
-                .join(all_month_averages, "community_area")
+            selected = month_averages.filter(F.col("month") == month_number).join(
+                all_month_averages, "community_area"
             )
 
             city_total = selected.agg(
@@ -323,8 +296,7 @@ def main():
                 raise ValueError(f"City total is zero for {month_name}")
 
             metrics = (
-                selected
-                .withColumn(
+                selected.withColumn(
                     "city_share_pct",
                     F.col("avg_incidents") / F.lit(city_total) * 100.0,
                 )
@@ -351,23 +323,29 @@ def main():
                 metrics.orderBy(
                     F.desc("avg_incidents"),
                     F.asc("community_area"),
-                ).limit(5).collect()
+                )
+                .limit(5)
+                .collect()
             )
             top_seasonal = (
                 metrics.orderBy(
                     F.desc("seasonal_ratio"),
                     F.desc("avg_incidents"),
                     F.asc("community_area"),
-                ).limit(5).collect()
+                )
+                .limit(5)
+                .collect()
             )
             bottom_count = (
                 metrics.orderBy(
                     F.asc("avg_incidents"),
                     F.asc("community_area"),
-                ).limit(5).collect()
+                )
+                .limit(5)
+                .collect()
             )
 
-            rows = []
+            rows: list[OutlookRow] = []
             for list_type, ranked in [
                 ("top_5_incidents", top_count),
                 ("top_5_seasonal_increase", top_seasonal),
@@ -398,31 +376,19 @@ def main():
 
             summary = None
             passed = False
-            if api_key:
-                try:
-                    summary, passed, _ = make_llm_summary(
-                        rows, month_name, api_key
-                    )
-                except requests.RequestException as error:
-                    print(f"Groq request failed for {month_name}: {error}")
-                except (KeyError, ValueError) as error:
-                    print(f"Could not process Groq response: {error}")
-            else:
-                print(
-                    "GROQ_API_KEY is not set in .env. "
-                    "Writing the ranked CSV and withholding the LLM summary."
-                )
+            try:
+                summary, passed, _ = make_llm_summary(rows, month_name)
+            except requests.RequestException as error:
+                print(f"Groq request failed for {month_name}: {error}")
+            except (KeyError, ValueError) as error:
+                print(f"Could not process Groq response: {error}")
 
             if passed:
                 print(f"Groq summary passed numeric validation for {month_name}.")
             else:
-                print(
-                    f"No verified LLM summary will be shown for {month_name}."
-                )
+                print(f"No verified LLM summary will be shown for {month_name}.")
 
-            write_month_outputs(
-                month_number, month_name, rows, summary, passed
-            )
+            write_month_outputs(month_number, month_name, rows, summary, passed)
 
     finally:
         spark.stop()
