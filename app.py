@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from task5.chat import respond_to_question
+from task5.hotel_page import hotel_page
 from task5.project_data import (
     BEST_MONTH_PATH,
     BEST_MONTH_SOURCES,
@@ -157,8 +158,10 @@ def map_page() -> None:
 
 
 # Keep chat and map together in one local app.
-chat_tab, map_tab = st.tabs(["Chat", "Map"])
+chat_tab, hotel_tab, map_tab = st.tabs(["Chat", "Hotels", "Map"])
 with chat_tab:
     chat_page()
+with hotel_tab:
+    hotel_page()
 with map_tab:
     map_page()

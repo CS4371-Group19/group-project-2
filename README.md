@@ -430,10 +430,11 @@ Run the Streamlit app from the project root after installing `requirements.txt`:
 streamlit run app.py
 ```
 
-`app.py` renders the chat and map pages. The supporting Task 5 modules separate
+`app.py` renders the chat, hotel search and map pages. The supporting Task 5 modules separate
 the remaining responsibilities:
 
 - `task5/chat.py`: request handling, follow-ups and conversation state.
+- `task5/hotel_page.py`: live/cache controls and hotel selection for nearby results.
 - `task5/project_data.py`: cached project tables and facts for recommendations.
 - `task5/responses.py`: answer validation and source-table fallbacks.
 - `task5/assistant.py`: Groq calls, field extraction and grounded generation.
@@ -451,13 +452,24 @@ Task 2's top five by average reported incidents and hotels within budget. Hotel
 prices include their provider source, retrieval time, and cache age. OpenStreetMap
 is credited for map tiles.
 
+The Hotels tab has a live/cache price-source control and a search-size setting,
+which also apply to hotel requests in chat. Cached mode is the default. Live mode
+refreshes Task 4 prices and falls back to matching cached responses when the
+provider fails. Use 20 hotels for a shorter live demo, then repeat the same stay
+and search size in cached mode. Search results remain in session state; changing
+the nearby-hotel selection does not repeat the API search.
+
+The results explicitly show the cheapest hotel within budget and the cheapest
+within budget outside the check-in month's Task 2 top-five incident areas. Select
+any returned hotel to list every other retrieved hotel within 2 km, cheapest
+first. This selection also supplies the origin for nearby requests in chat.
+Prices retain their source, retrieval time, warnings and recalculated age.
+
 Task 1 monthly summaries and Task 8 CSVs are cached in Streamlit for the session.
-The Task 8 cache refreshes when an output file changes. Hotel searches reuse Task 4's
-on-disk cache and Streamlit's data cache, so reruns do not repeat work. Hotel queries
-ask for check-in, nights, guests, and budget; neighbourhood, attraction, and best-month
-questions do not ask for hotel booking details. The chat only uses a matching Task 4
-cached search and reports when one is unavailable. API keys are read server-side from
-`.env` and are not shown in the interface.
+The Task 8 cache refreshes when an output file changes. Hotel queries ask for
+check-in, nights, guests, and budget; neighbourhood, attraction, and best-month
+questions do not ask for hotel booking details. API keys are read server-side
+from `.env` and are not shown in the interface.
 
 The chat reads the Task 6 top three for best-month questions. These questions do
 not require hotel booking details. Groq responses are cached with retrieval times,

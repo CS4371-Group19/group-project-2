@@ -163,41 +163,98 @@ def feature_facts(
     return facts
 
 
-@st.cache_data
 def cached_hotel_search(
-    check_in: date, nights: int, guests: int, budget: float
+    check_in: date, nights: int, guests: int, budget: float, limit: int = 50
 ) -> tuple[pd.DataFrame, list[str]]:
-    return search_hotels(check_in, nights, guests, budget, offline=True)
+    return search_hotels(check_in, nights, guests, budget, limit=limit, offline=True)
+
+
+def run_hotel_search(
+    check_in: date,
+    nights: int,
+    guests: int,
+    budget: float,
+    mode: str,
+    limit: int,
+) -> tuple[pd.DataFrame, list[str]]:
+    if mode == "Cached prices":
+        return cached_hotel_search(check_in, nights, guests, budget, limit)
+
+    return search_hotels(check_in, nights, guests, budget, limit=limit, refresh=True)
 
 
 def hotel_facts(
-    hotels: pd.DataFrame, warnings: list[str], include_nearby: bool
+    hotels: pd.DataFrame,
+    warnings: list[str],
+    include_nearby: bool,
+    selected_hotel_key: str | None = None,
 ) -> dict[str, object]:
-    """Prepare hotel offers and optional nearby alternatives for an answer."""
+    """Compute recommendations explicitly before requesting an LLM summary."""
     facts: dict[str, object] = {
         "affordable_hotels": [],
+        "cheapest_within_budget": [],
+        "cheapest_outside_top_five": [],
         "hotel_warnings": warnings,
     }
     if hotels.empty:
         return facts
 
+    hotels = hotels.sort_values(["nightly_price", "hotel_key"], na_position="last")
+    # Keep provenance and all site quotes, without duplicating provider internals.
+    columns = [
+        "hotel_key",
+        "hotel",
+        "neighbourhood",
+        "nightly_price",
+        "cheapest_site",
+        "stay_total",
+        "prices_by_site",
+        "in_task2_top_five",
+        "price_source",
+        "price_retrieved_at",
+        "price_age_hours",
+        "warning",
+    ]
+    offer_columns = [column for column in columns if column in hotels.columns]
     affordable = hotels.loc[hotels.within_budget == 1]
-    recommended_hotels = affordable.head(10)
-    facts["affordable_hotels"] = recommended_hotels.to_dict("records")
+    outside_top_five = affordable.loc[affordable.in_task2_top_five == 0]
+    facts["affordable_hotels"] = affordable.head(10)[offer_columns].to_dict("records")
+    facts["cheapest_within_budget"] = affordable.head(1)[offer_columns].to_dict(
+        "records"
+    )
+    facts["cheapest_outside_top_five"] = outside_top_five.head(1)[
+        offer_columns
+    ].to_dict("records")
+    facts["recommendation_context"] = (
+        "Cheapest means cheapest among the retrieved hotels with returned prices. "
+        "Outside top five means outside the month's five areas with most reported "
+        "incidents, not a claim of safety. Empty recommendations mean no match."
+    )
 
-    if not include_nearby or affordable.empty:
+    if not include_nearby:
         return facts
 
-    chosen_hotel = affordable.iloc[0]
+    if selected_hotel_key is not None:
+        selected = hotels.loc[hotels.hotel_key == selected_hotel_key]
+        if selected.empty:
+            raise ValueError("Choose a nearby-search hotel from the current results.")
+        chosen_hotel = selected.iloc[0]
+    elif not affordable.empty:
+        chosen_hotel = affordable.iloc[0]
+    else:
+        return facts
+
     alternatives = nearby_hotels(hotels, str(chosen_hotel.hotel_key))
-    facts["nearby_hotels"] = alternatives.to_dict("records")
+    nearby_columns = offer_columns + ["distance_km"]
+    facts["nearby_hotels"] = alternatives[nearby_columns].to_dict("records")
     facts["nearby_search"] = {
         "radius_km": 2,
         "chosen_hotel": chosen_hotel.hotel,
+        "chosen_hotel_key": chosen_hotel.hotel_key,
     }
-
     cheaper_alternatives = alternatives.loc[
         alternatives.nightly_price < chosen_hotel.nightly_price
     ]
-    facts["cheaper_nearby_hotels"] = cheaper_alternatives.to_dict("records")
+    # Keys identify the cheaper subset without repeating every hotel offer.
+    facts["cheaper_nearby_hotel_keys"] = cheaper_alternatives.hotel_key.tolist()
     return facts

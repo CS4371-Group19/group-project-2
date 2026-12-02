@@ -7,7 +7,7 @@ import streamlit as st
 
 from task4.hotel_search import validate_search
 from task5 import assistant
-from task5.project_data import cached_hotel_search, feature_facts, hotel_facts
+from task5.project_data import feature_facts, hotel_facts, run_hotel_search
 from task5.responses import best_month_answer, checked_answer
 from task5.routing import request_topic
 
@@ -93,11 +93,24 @@ def respond_to_question(question: str) -> tuple[str, bool]:
                     if issue:
                         answer = issue
                     else:
-                        with st.spinner("Loading cached Task 4 hotel prices..."):
-                            hotels, warnings = cached_hotel_search(
-                                start, nights, guests, budget
+                        mode = st.session_state.get(
+                            "hotel_search_mode", "Cached prices"
+                        )
+                        limit = st.session_state.get("hotel_search_limit", 50)
+                        with st.spinner("Searching hotel prices..."):
+                            hotels, warnings = run_hotel_search(
+                                start, nights, guests, budget, mode, limit
                             )
-                        facts.update(hotel_facts(hotels, warnings, topic == "nearby"))
+
+                        selected_key = st.session_state.get("nearby_hotel_key")
+                        if hotels.empty or selected_key not in set(hotels.hotel_key):
+                            selected_key = None
+
+                        facts.update(
+                            hotel_facts(
+                                hotels, warnings, topic == "nearby", selected_key
+                            )
+                        )
 
                         answer = checked_answer(answer_question, facts)
                 else:
