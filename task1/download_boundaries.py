@@ -1,67 +1,89 @@
+"""Download Chicago community-area boundaries, reusing the cache by default."""
 
+import argparse
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
-import os
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = ROOT / "task1" / "cache"
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
-load_dotenv(ROOT / ".env")
-APP_TOKEN = os.getenv("CHICAGO_APP_TOKEN")
-
 URL = "https://data.cityofchicago.org/resource/igwz-8jzy.geojson"
+COMMUNITY_AREA_COUNT = 77
 
-headers = {}
-if APP_TOKEN:
-    headers["X-App-Token"] = APP_TOKEN
 
-params = {"$limit": 100}
+def validate_boundaries(geojson: object) -> None:
+    if not isinstance(geojson, dict) or geojson.get("type") != "FeatureCollection":
+        raise ValueError("Unexpected boundary response format.")
 
-print("Downloading Chicago community-area boundaries...")
+    features = geojson.get("features")
+    if not isinstance(features, list):
+        raise ValueError("Expected a list of community-area features.")
 
-response = requests.get(
-    URL,
-    headers=headers,
-    params=params,
-    timeout=60
-)
-response.raise_for_status()
+    if len(features) != COMMUNITY_AREA_COUNT:
+        raise ValueError(
+            f"Expected {COMMUNITY_AREA_COUNT} community areas, received {len(features)}"
+        )
 
-geojson = response.json()
 
-if geojson.get("type") != "FeatureCollection":
-    raise ValueError("Unexpected boundary response format.")
+def download_boundaries(refresh: bool = False) -> None:
+    output_file = CACHE_DIR / "chicago_boundaries.geojson"
+    metadata_file = CACHE_DIR / "chicago_boundaries.meta.json"
 
-features = geojson.get("features", [])
+    # Require retrieval metadata as well as the response, as in the incident cache.
+    if not refresh and output_file.is_file() and metadata_file.is_file():
+        geojson = json.loads(output_file.read_text(encoding="utf-8"))
+        validate_boundaries(geojson)
+        print(f"Using cached Chicago community-area boundaries: {output_file}")
+        print("Use --refresh to download the boundaries again.")
+        return
 
-if len(features) != 77:
-    raise ValueError(
-        f"Expected 77 community areas, received {len(features)}"
+    load_dotenv(ROOT / ".env")
+    app_token = os.getenv("CHICAGO_APP_TOKEN")
+    headers: dict[str, str] = {}
+    if app_token:
+        headers["X-App-Token"] = app_token
+
+    print("Downloading Chicago community-area boundaries...")
+    response = requests.get(
+        URL,
+        headers=headers,
+        params={"$limit": 100},
+        timeout=60,
     )
+    response.raise_for_status()
 
-output_file = CACHE_DIR / "chicago_boundaries.geojson"
+    geojson = response.json()
+    validate_boundaries(geojson)
 
-with open(output_file, "w", encoding="utf-8") as f:
-    json.dump(geojson, f)
+    # A failed request or invalid response must not replace the existing cache.
+    metadata = {
+        "source": URL,
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "records": COMMUNITY_AREA_COUNT,
+    }
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    output_file.write_text(json.dumps(geojson), encoding="utf-8")
+    metadata_file.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
-metadata = {
-    "source": URL,
-    "retrieved_at": datetime.now(timezone.utc).isoformat(),
-    "records": len(features)
-}
+    print(f"Boundary features: {COMMUNITY_AREA_COUNT}")
+    print(f"Saved: {output_file}")
+    print("Boundary download successful.")
 
-with open(
-    CACHE_DIR / "chicago_boundaries.meta.json",
-    "w",
-    encoding="utf-8"
-) as f:
-    json.dump(metadata, f, indent=2)
 
-print(f"Boundary features: {len(features)}")
-print(f"Saved: {output_file}")
-print("Boundary download successful.")
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Download again instead of using the cache.",
+    )
+    args = parser.parse_args()
+    download_boundaries(refresh=args.refresh)
+
+
+if __name__ == "__main__":
+    main()

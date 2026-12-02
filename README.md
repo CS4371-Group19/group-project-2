@@ -184,7 +184,18 @@ Retrieves incident records from the Chicago Data Portal using API pagination and
 python task1/download_boundaries.py
 ```
 
-Downloads the official Chicago community area boundaries used for geographic validation.
+Downloads the official Chicago community area boundaries used for geographic
+validation. If both the boundary file and its retrieval metadata are cached,
+the command reuses them without an API call or changing the retrieval timestamp.
+Otherwise, it downloads and saves the boundaries and metadata.
+
+To explicitly download a fresh copy:
+
+```powershell
+python task1/download_boundaries.py --refresh
+```
+
+A failed request or invalid response leaves the existing cache unchanged.
 
 ### Task 1: Create Raw Parquet Data
 
